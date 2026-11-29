@@ -465,6 +465,9 @@ export async function updateAllocationStatus(
     }
     reason = body.reason.trim() || undefined
   }
+  if (next === 'rejected' && !reason) {
+    throw badRequest('reason', 'Please provide a reason for rejecting this allocation.')
+  }
 
   let byTeacher = false
   const result = await runInTransaction(payload, user, async (txReq) => {

@@ -300,3 +300,17 @@ export async function authorizeRouteWithId(
     entityId,
   }
 }
+
+/**
+ * Resolves the public website base URL for shareable parent/student links:
+ * - Local requests (`localhost` / `127.0.0.1` or non-production without a host) -> `http://localhost:3000`
+ * - Production requests -> `CLIENT_URL` / `PUBLIC_WEB_URL` / `https://wellfindacademic.com`
+ */
+export function getPublicWebBaseUrl(request?: Request): string {
+  const host = (request?.headers.get('x-forwarded-host') || request?.headers.get('host') || '').trim()
+  const isLocalHost = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)
+  if (isLocalHost || (!host && process.env.NODE_ENV !== 'production')) {
+    return (process.env.LOCAL_CLIENT_URL || 'http://localhost:3000').replace(/\/+$/, '')
+  }
+  return (process.env.CLIENT_URL || process.env.PUBLIC_WEB_URL || 'https://wellfindacademic.com').replace(/\/+$/, '')
+}

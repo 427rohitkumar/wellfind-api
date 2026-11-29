@@ -1,6 +1,7 @@
 import { randomBytes } from 'crypto'
 import type { Payload } from 'payload'
 import type { AuthUserRecord } from '@/lib/api'
+import { getPublicWebBaseUrl } from '@/lib/api'
 import { capturePayment, createOrder, fetchPayment, getRazorpayConfig, verifyCheckoutSignature, type RazorpayPayment } from '@/lib/razorpay'
 import { testModes, testPaymentStatuses, testStatuses, type TestMode, type TestStatus } from '@/collections/EnquiryTests'
 import { extractRelationId, extractSubjectNames, parsePaginationParams, parsePositiveIntId } from '@/lib/studentValidation'
@@ -426,7 +427,7 @@ function serializeForTester(doc: Record<string, any>) {
 /** Anything not allocated to this teacher looks like "not found". */
 async function ownTest(payload: Payload, user: AuthUserRecord, id: number) {
   const doc = await load(payload, id)
-  if (extractRelationId(doc.tester) !== user.id || doc.mode !== 'physical' || !TEACHER_VISIBLE.includes(doc.status as TestStatus)) {
+  if (extractRelationId(doc.tester) !== user.id || !TEACHER_VISIBLE.includes(doc.status as TestStatus)) {
     throw new ServiceError('Test not found.', 404)
   }
   return doc
@@ -435,7 +436,7 @@ async function ownTest(payload: Payload, user: AuthUserRecord, id: number) {
 export async function listTesterTests(payload: Payload, user: AuthUserRecord) {
   const res = await (payload as any).find({
     collection: 'enquiry-tests',
-    where: { and: [{ tester: { equals: user.id } }, { mode: { equals: 'physical' } }, { status: { in: TEACHER_VISIBLE } }] },
+    where: { and: [{ tester: { equals: user.id } }, { status: { in: TEACHER_VISIBLE } }] },
     sort: '-scheduledAt',
     limit: 100,
     depth: 1,
@@ -493,8 +494,6 @@ export async function listTesters(payload: Payload) {
   return users.map((u) => ({ id: u.id, email: u.email, role: u.role, name: nameByUser.get(u.id) || String(u.email).split('@')[0] }))
 }
 
-const getClientBaseUrl = () => (process.env.CLIENT_URL || process.env.PUBLIC_WEB_URL || 'https://wellfindacademic.com').replace(/\/+$/, '')
-
 function normalizeWhatsappPhone(raw: unknown): string {
   const digits = String(raw || '').replace(/\D/g, '')
   if (digits.length === 10) return `91${digits}`
@@ -502,25 +501,27 @@ function normalizeWhatsappPhone(raw: unknown): string {
   return ''
 }
 
-function buildPaymentShareData(doc: Record<string, any>) {
+function buildPaymentShareData(doc: Record<string, any>, request?: Request) {
   const token = String(doc.payment?.paymentToken || '')
-  const paymentUrl = `${getClientBaseUrl()}/pay/test/${token}`
+  const paymentUrl = `${getPublicWebBaseUrl(request)}/pay/test/${token}`
   const enquiry = doc.studentEnquiry && typeof doc.studentEnquiry === 'object' ? doc.studentEnquiry : null
   const studentName = enquiry?.name ? String(enquiry.name) : 'Student'
   const studentClass = enquiry?.studentClass ? ` (${enquiry.studentClass})` : ''
   const modeLabel = doc.mode === 'physical' ? 'Home Visit (Physical)' : 'Online (Digital)'
   const fee = Number(doc.fee || 0)
   const whatsappMessage = [
-    `Hello ${studentName},`,
-    `Your Wellfind Academic ${modeLabel} Assessment Test is ready for payment.`,
-    `Student: ${studentName}${studentClass}`,
-    `Test Mode: ${modeLabel}`,
-    `Test Fee: ₹${fee}`,
+    `*Wellfind Academic - Assessment Test Fee*`,
     ``,
-    `Please pay securely using this link:`,
+    `Namaste *${studentName}*,`,
+    `Your *${modeLabel} Assessment Test* is ready for payment.`,
+    `- *Student:* ${studentName}${studentClass}`,
+    `- *Test Mode:* ${modeLabel}`,
+    `- *Test Fee:* Rs. ${fee}`,
+    ``,
+    `*Pay Securely Here:*`,
     paymentUrl,
     ``,
-    `Once paid, our team will confirm your test schedule.`,
+    `_Once paid, our team will confirm your test schedule._`,
   ].join('\n')
   const phone = normalizeWhatsappPhone(enquiry?.phoneNumber)
   const whatsappUrl = phone ? `https://wa.me/${phone}?text=${encodeURIComponent(whatsappMessage)}` : `https://wa.me/?text=${encodeURIComponent(whatsappMessage)}`
@@ -528,7 +529,7 @@ function buildPaymentShareData(doc: Record<string, any>) {
 }
 
 /** Generate (or reuse) a public payment link and WhatsApp message for an enquiry test. */
-export async function createTestPaymentLink(payload: Payload, id: number, admin: AuthUserRecord) {
+export async function createTestPaymentLink(payload: Payload, id: number, admin: AuthUserRecord, request?: Request) {
   const doc = await load(payload, id)
   if (doc.status === 'cancelled') throw new ServiceError('Cannot create a payment link for a cancelled test.', 409)
   if (doc.payment?.status === 'paid' || doc.payment?.status === 'waived') {
@@ -550,17 +551,19 @@ export async function createTestPaymentLink(payload: Payload, id: number, admin:
   }
 
   const fresh = await load(payload, id)
-  return { test: serializeTest(fresh), ...buildPaymentShareData(fresh) }
+  return { test: serializeTest(fresh), ...buildPaymentShareData(fresh, request) }
 }
 
 export function serializePublicTestPayment(doc: Record<string, any>) {
   const enquiry = doc.studentEnquiry && typeof doc.studentEnquiry === 'object' ? doc.studentEnquiry : null
+  const { keyId } = getRazorpayConfig()
   return {
     id: doc.id,
     mode: doc.mode as TestMode,
     fee: Number(doc.fee || 0),
     status: doc.status as TestStatus,
     paymentStatus: (doc.payment?.status ?? 'pending') as string,
+    gatewayMode: keyId?.startsWith('rzp_test_') ? 'test' : 'live',
     paidAt: doc.payment?.paidAt ?? null,
     paymentReference: doc.payment?.reference ?? null,
     scheduledAt: doc.scheduledAt ?? null,

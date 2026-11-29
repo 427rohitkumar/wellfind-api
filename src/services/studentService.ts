@@ -1,3 +1,5 @@
+import { getPublicWebBaseUrl } from '@/lib/api'
+import { randomBytes } from 'crypto'
 import {
   commitTransaction,
   initTransaction,
@@ -115,6 +117,11 @@ export function serializeStudent(
     customSubject: doc.customSubject ?? null,
     locality: doc.locality,
     customLocality: doc.customLocality ?? null,
+    fullAddress: doc.fullAddress ?? null,
+    addressLandmark: doc.addressLandmark ?? null,
+    pincode: doc.pincode ?? null,
+    addressUpdatedAt: doc.addressUpdatedAt ?? null,
+    addressUpdatedBy: doc.addressUpdatedBy ?? null,
     preferredTiming: doc.preferredTiming,
     budgetRange: doc.budgetRange ?? null,
     learningNotes: doc.learningNotes ?? null,
@@ -909,6 +916,9 @@ export async function updateStudentById(
     ['parentName', 200],
     ['customSubject', 200],
     ['customLocality', 200],
+    ['fullAddress', 500],
+    ['addressLandmark', 200],
+    ['pincode', 10],
     ['budgetRange', 100],
     ['learningNotes', 5000],
   ]
@@ -947,6 +957,15 @@ export async function updateStudentById(
     throw new ServiceError('No valid fields provided for update.', 400)
   }
 
+  if (
+    updateData.fullAddress !== undefined ||
+    updateData.addressLandmark !== undefined ||
+    updateData.pincode !== undefined
+  ) {
+    updateData.addressUpdatedAt = new Date().toISOString()
+    updateData.addressUpdatedBy = 'admin'
+  }
+
   const updated = await payload.update({
     collection: 'students',
     id: studentId,
@@ -955,4 +974,153 @@ export async function updateStudentById(
   })
 
   return serializeStudent(updated as unknown as Record<string, unknown>)
+}
+
+function formatWhatsappDigits(raw: unknown): string {
+  const digits = String(raw || '').replace(/\D/g, '')
+  if (digits.length === 10) return `91${digits}`
+  if (digits.length >= 11 && digits.length <= 15) return digits
+  return ''
+}
+
+export async function createStudentAddressLink(payload: Payload, studentId: number, request?: Request) {
+  const doc = (await (payload as any).findByID({
+    collection: 'students',
+    id: studentId,
+    depth: 0,
+    disableErrors: true,
+    overrideAccess: true,
+  })) as Record<string, unknown> | null
+
+  if (!doc) throw new ServiceError('Student not found.', 404)
+
+  let token = typeof doc.addressUpdateToken === 'string' && doc.addressUpdateToken.trim()
+    ? doc.addressUpdateToken.trim()
+    : ''
+  if (!token) {
+    token = randomBytes(16).toString('hex')
+    await (payload as any).update({
+      collection: 'students',
+      id: studentId,
+      data: { addressUpdateToken: token },
+      overrideAccess: true,
+    })
+  }
+
+  const addressUrl = `${getPublicWebBaseUrl(request)}/address/${token}`
+  const studentName = String(doc.name || 'Student')
+  const parentName = doc.parentName ? String(doc.parentName) : studentName
+  const whatsappMessage = [
+    `*Wellfind Academic - Home Address Update*`,
+    ``,
+    `Namaste *${parentName}*,`,
+    `Please share the complete home address for *${studentName}*${doc.studentClass ? ` (${doc.studentClass})` : ''} so your assigned home tutor can reach easily.`,
+    ``,
+    `*Fill Address Here:*`,
+    addressUrl,
+    ``,
+    `_Private & secure - shared only with your assigned tutor._`,
+  ].join('\n')
+  const phone = formatWhatsappDigits(doc.phoneNumber)
+  const whatsappUrl = phone
+    ? `https://wa.me/${phone}?text=${encodeURIComponent(whatsappMessage)}`
+    : `https://wa.me/?text=${encodeURIComponent(whatsappMessage)}`
+
+  const fresh = (await (payload as any).findByID({
+    collection: 'students',
+    id: studentId,
+    depth: 0,
+    overrideAccess: true,
+  })) as Record<string, unknown>
+
+  return {
+    student: serializeStudent(fresh),
+    addressToken: token,
+    addressUrl,
+    whatsappMessage,
+    whatsappUrl,
+  }
+}
+
+async function findStudentByAddressToken(payload: Payload, token: string): Promise<Record<string, unknown>> {
+  const clean = token.trim()
+  if (!/^[a-f0-9]{16,64}$/i.test(clean)) throw new ServiceError('Address link not found.', 404)
+  const res = await (payload as any).find({
+    collection: 'students',
+    where: { addressUpdateToken: { equals: clean } },
+    limit: 1,
+    depth: 0,
+    overrideAccess: true,
+  })
+  const doc = res.docs?.[0] as Record<string, unknown> | undefined
+  if (!doc) throw new ServiceError('Address link not found or expired.', 404)
+  return doc
+}
+
+function serializePublicStudentAddress(doc: Record<string, unknown>) {
+  return {
+    id: doc.id,
+    name: doc.name,
+    studentClass: doc.studentClass,
+    locality: doc.locality,
+    customLocality: doc.customLocality ?? null,
+    fullAddress: doc.fullAddress ?? '',
+    addressLandmark: doc.addressLandmark ?? '',
+    pincode: doc.pincode ?? '',
+    addressUpdatedAt: doc.addressUpdatedAt ?? null,
+  }
+}
+
+export async function getPublicStudentAddress(payload: Payload, token: string) {
+  return serializePublicStudentAddress(await findStudentByAddressToken(payload, token))
+}
+
+export async function submitPublicStudentAddress(
+  payload: Payload,
+  token: string,
+  body: Record<string, unknown>,
+) {
+  const doc = await findStudentByAddressToken(payload, token)
+  const fullAddress = typeof body.fullAddress === 'string' ? body.fullAddress.trim() : ''
+  if (!fullAddress || fullAddress.length < 5) {
+    throw new ServiceError('Please enter the complete home address (at least 5 characters).', 400, [
+      { field: 'fullAddress', message: 'Complete address is required.' },
+    ])
+  }
+  if (fullAddress.length > 500) {
+    throw new ServiceError('Address must be at most 500 characters.', 400, [
+      { field: 'fullAddress', message: 'Address is too long.' },
+    ])
+  }
+
+  const addressLandmark = typeof body.addressLandmark === 'string' ? body.addressLandmark.trim().slice(0, 200) : null
+  const pincode = typeof body.pincode === 'string' ? body.pincode.trim().slice(0, 10) : null
+  if (pincode && !/^[0-9]{6}$/.test(pincode)) {
+    throw new ServiceError('Pincode must be a valid 6-digit number.', 400, [
+      { field: 'pincode', message: 'Enter a valid 6-digit pincode.' },
+    ])
+  }
+
+  const data: Record<string, unknown> = {
+    fullAddress,
+    addressLandmark: addressLandmark || null,
+    pincode: pincode || null,
+    addressUpdatedAt: new Date().toISOString(),
+    addressUpdatedBy: 'parent_link',
+  }
+  if (typeof body.locality === 'string' && body.locality.trim()) {
+    data.locality = body.locality.trim().slice(0, 200)
+  }
+  if (typeof body.customLocality === 'string') {
+    data.customLocality = body.customLocality.trim().slice(0, 200) || null
+  }
+
+  const updated = (await (payload as any).update({
+    collection: 'students',
+    id: doc.id as number,
+    data,
+    overrideAccess: true,
+  })) as Record<string, unknown>
+
+  return serializePublicStudentAddress(updated)
 }

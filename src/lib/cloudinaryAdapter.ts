@@ -97,20 +97,54 @@ export function cloudinaryAdapter(options: { access: 'public' | 'private' }): Ad
     async staticHandler(req, { params }) {
       ensureConfigured()
       try {
-        const path = joinPath(params.prefix, params.filename)
-        const image = isImage(null, params.filename)
+        const rawFilename = (() => { try { return decodeURIComponent(params.filename) } catch { return params.filename } })()
+        const rawPrefix = (() => { try { return params.prefix ? decodeURIComponent(params.prefix) : params.prefix } catch { return params.prefix } })()
+        const path = joinPath(rawPrefix, rawFilename)
+        const image = isImage(null, rawFilename)
         const t = target(path, image)
-        const url = cloudinary.url(t.publicId, {
+        const expiresAt = Math.floor(Date.now() / 1000) + 300
+        const downloadUrl = cloudinary.utils.private_download_url(t.publicId, t.resource_type === 'raw' ? '' : extOf(path), {
+          resource_type: t.resource_type,
+          type,
+          expires_at: expiresAt,
+        })
+        const cdnUrl = cloudinary.url(t.publicId, {
           resource_type: t.resource_type,
           type,
           secure: true,
           format: t.format,
           sign_url: type === 'authenticated',
         })
-        const upstream = await fetch(url)
-        if (!upstream.ok || !upstream.body) return new Response('File not found.', { status: 404 })
+        const candidates = [
+          ...(t.resource_type === 'raw' ? [downloadUrl, cdnUrl] : [cdnUrl, downloadUrl]),
+          ...(!image
+            ? [
+                cloudinary.utils.private_download_url(stripExt(path), extOf(path), {
+                  resource_type: 'image',
+                  type,
+                  expires_at: expiresAt,
+                }),
+              ]
+            : []),
+        ]
+        let upstream: Response | null = null
+        const statuses: number[] = []
+        for (const candidateUrl of candidates) {
+          const res = await fetch(candidateUrl)
+          statuses.push(res.status)
+          if (res.ok && res.body) {
+            upstream = res
+            break
+          }
+        }
+        if (!upstream || !upstream.body) {
+          console.error('[cloudinary staticHandler] not found', { path, resourceType: t.resource_type, type, statuses })
+          return new Response('File not found.', { status: 404 })
+        }
         const headers = new Headers()
-        headers.set('Content-Type', upstream.headers.get('content-type') || 'application/octet-stream')
+        const isPdf = /\.pdf$/i.test(params.filename)
+        const upstreamType = upstream.headers.get('content-type') || 'application/octet-stream'
+        headers.set('Content-Type', isPdf && upstreamType === 'application/octet-stream' ? 'application/pdf' : upstreamType)
         const len = upstream.headers.get('content-length')
         if (len) headers.set('Content-Length', len)
         headers.set('Cache-Control', type === 'authenticated' ? 'private, max-age=300' : 'public, max-age=86400')

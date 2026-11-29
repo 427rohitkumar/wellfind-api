@@ -5,6 +5,8 @@ import * as migration_20261124_112458_add_roles_to_users from './20261124_112458
 import * as migration_20261128_063005_test_flow from './20261128_063005_test_flow';
 import * as migration_20261128_191000_enquiry_intent from './20261128_191000_enquiry_intent';
 import * as migration_20261129_004000_test_payment_link from './20261129_004000_test_payment_link';
+import * as migration_20261129_091500_address_and_growth from './20261129_091500_address_and_growth';
+import * as migration_20261129_154500_teacher_feedbacks from './20261129_154500_teacher_feedbacks';
 
 export const migrations = [
   {
@@ -41,5 +43,15 @@ export const migrations = [
     up: migration_20261129_004000_test_payment_link.up,
     down: migration_20261129_004000_test_payment_link.down,
     name: '20261129_004000_test_payment_link'
+  },
+  {
+    up: migration_20261129_091500_address_and_growth.up,
+    down: migration_20261129_091500_address_and_growth.down,
+    name: '20261129_091500_address_and_growth'
+  },
+  {
+    up: migration_20261129_154500_teacher_feedbacks.up,
+    down: migration_20261129_154500_teacher_feedbacks.down,
+    name: '20261129_154500_teacher_feedbacks'
   },
 ];

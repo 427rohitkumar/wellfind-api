@@ -77,6 +77,33 @@ export const TeacherAllocations: CollectionConfig = {
       admin: { hidden: true, description: 'Set only while the allocation is live.' },
     },
     {
+      name: 'reportShareToken',
+      type: 'text',
+      maxLength: 64,
+      unique: true,
+      index: true,
+      admin: { hidden: true },
+    },
+    {
+      name: 'feedbackToken',
+      type: 'text',
+      maxLength: 64,
+      unique: true,
+      index: true,
+      admin: { hidden: true },
+    },
+    {
+      name: 'learningTargets',
+      type: 'array',
+      fields: [
+        { name: 'title', type: 'text', required: true, maxLength: 200 },
+        { name: 'period', type: 'text', defaultValue: 'monthly', maxLength: 20 },
+        { name: 'targetDate', type: 'date' },
+        { name: 'status', type: 'text', defaultValue: 'pending', maxLength: 20 },
+        { name: 'notes', type: 'text', maxLength: 500 },
+      ],
+    },
+    {
       name: 'statusHistory',
       type: 'array',
       fields: [

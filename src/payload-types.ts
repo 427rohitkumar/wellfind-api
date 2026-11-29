@@ -79,6 +79,7 @@ export interface Config {
     'student-test-report-shares': StudentTestReportShare;
     'enquiry-tests': EnquiryTest;
     'teaching-sessions': TeachingSession;
+    'teacher-feedbacks': TeacherFeedback;
     'teacher-payouts': TeacherPayout;
     'push-subscriptions': PushSubscription;
     notifications: Notification;
@@ -114,6 +115,7 @@ export interface Config {
     'student-test-report-shares': StudentTestReportSharesSelect<false> | StudentTestReportSharesSelect<true>;
     'enquiry-tests': EnquiryTestsSelect<false> | EnquiryTestsSelect<true>;
     'teaching-sessions': TeachingSessionsSelect<false> | TeachingSessionsSelect<true>;
+    'teacher-feedbacks': TeacherFeedbacksSelect<false> | TeacherFeedbacksSelect<true>;
     'teacher-payouts': TeacherPayoutsSelect<false> | TeacherPayoutsSelect<true>;
     'push-subscriptions': PushSubscriptionsSelect<false> | PushSubscriptionsSelect<true>;
     notifications: NotificationsSelect<false> | NotificationsSelect<true>;
@@ -419,6 +421,12 @@ export interface Student {
   customSubject?: string | null;
   locality: string;
   customLocality?: string | null;
+  fullAddress?: string | null;
+  addressLandmark?: string | null;
+  pincode?: string | null;
+  addressUpdateToken?: string | null;
+  addressUpdatedAt?: string | null;
+  addressUpdatedBy?: string | null;
   preferredTiming: string;
   studentGender?: ('male' | 'female' | 'other') | null;
   preferredTeacherGender?: ('male' | 'female' | 'any') | null;
@@ -656,6 +664,10 @@ export interface TeachingSession {
   status: 'scheduled' | 'taught' | 'missed' | 'cancelled';
   topic?: string | null;
   notes?: string | null;
+  studentFocus?: number | null;
+  homeworkDone?: boolean | null;
+  behaviourNote?: string | null;
+  skillsNote?: string | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -697,6 +709,18 @@ export interface TeacherAllocation {
    * Set only while the allocation is live.
    */
   activeKey?: string | null;
+  reportShareToken?: string | null;
+  feedbackToken?: string | null;
+  learningTargets?:
+    | {
+        title: string;
+        period?: string | null;
+        targetDate?: string | null;
+        status?: string | null;
+        notes?: string | null;
+        id?: string | null;
+      }[]
+    | null;
   statusHistory?:
     | {
         fromStatus?: string | null;
@@ -1036,6 +1060,23 @@ export interface TeacherEvaluation {
         id?: string | null;
       }[]
     | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "teacher-feedbacks".
+ */
+export interface TeacherFeedback {
+  id: number;
+  allocation: number | TeacherAllocation;
+  student: number | Student;
+  teacher: number | TeacherProfile;
+  rating: number;
+  satisfied?: boolean | null;
+  message: string;
+  submittedVia?: string | null;
+  submittedAt: string;
   updatedAt: string;
   createdAt: string;
 }
@@ -1419,6 +1460,10 @@ export interface PayloadLockedDocument {
         value: number | TeachingSession;
       } | null)
     | ({
+        relationTo: 'teacher-feedbacks';
+        value: number | TeacherFeedback;
+      } | null)
+    | ({
         relationTo: 'teacher-payouts';
         value: number | TeacherPayout;
       } | null)
@@ -1666,6 +1711,12 @@ export interface StudentsSelect<T extends boolean = true> {
   customSubject?: T;
   locality?: T;
   customLocality?: T;
+  fullAddress?: T;
+  addressLandmark?: T;
+  pincode?: T;
+  addressUpdateToken?: T;
+  addressUpdatedAt?: T;
+  addressUpdatedBy?: T;
   preferredTiming?: T;
   studentGender?: T;
   preferredTeacherGender?: T;
@@ -1874,6 +1925,26 @@ export interface TeachingSessionsSelect<T extends boolean = true> {
   status?: T;
   topic?: T;
   notes?: T;
+  studentFocus?: T;
+  homeworkDone?: T;
+  behaviourNote?: T;
+  skillsNote?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "teacher-feedbacks_select".
+ */
+export interface TeacherFeedbacksSelect<T extends boolean = true> {
+  allocation?: T;
+  student?: T;
+  teacher?: T;
+  rating?: T;
+  satisfied?: T;
+  message?: T;
+  submittedVia?: T;
+  submittedAt?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -2166,6 +2237,18 @@ export interface TeacherAllocationsSelect<T extends boolean = true> {
   allocatedBy?: T;
   allocatedAt?: T;
   activeKey?: T;
+  reportShareToken?: T;
+  feedbackToken?: T;
+  learningTargets?:
+    | T
+    | {
+        title?: T;
+        period?: T;
+        targetDate?: T;
+        status?: T;
+        notes?: T;
+        id?: T;
+      };
   statusHistory?:
     | T
     | {

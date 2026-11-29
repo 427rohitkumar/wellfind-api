@@ -41,7 +41,14 @@ function textOverlaps(values: string[], other: unknown): boolean {
   return values.map(norm).some((v) => v && (v === t || v.includes(t) || t.includes(v)))
 }
 
+const isAllSubjects = (value: unknown): boolean => {
+  const n = norm(value)
+  return n.includes('all subjects') || n.includes('all school subjects')
+}
+
 export function subjectMatches(studentSubjects: string[], teacherSubject: unknown): boolean {
+  if (isAllSubjects(teacherSubject)) return studentSubjects.some((s) => Boolean(norm(s)))
+  if (studentSubjects.some(isAllSubjects)) return Boolean(norm(teacherSubject))
   return textOverlaps(studentSubjects, teacherSubject)
 }
 

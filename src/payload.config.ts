@@ -24,6 +24,7 @@ import { StudentTestReports } from './collections/StudentTestReports'
 import { StudentTestReportShares } from './collections/StudentTestReportShares'
 import { EnquiryTests } from './collections/EnquiryTests'
 import { TeachingSessions } from './collections/TeachingSessions'
+import { TeacherFeedbacks } from './collections/TeacherFeedbacks'
 import { TeacherPayouts } from './collections/TeacherPayouts'
 import { PushSubscriptions } from './collections/PushSubscriptions'
 import { Notifications } from './collections/Notifications'
@@ -108,6 +109,7 @@ export default buildConfig({
     StudentTestReportShares,
     EnquiryTests,
     TeachingSessions,
+    TeacherFeedbacks,
     TeacherPayouts,
     PushSubscriptions,
     Notifications,

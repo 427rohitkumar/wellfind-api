@@ -24,6 +24,10 @@ export const TeachingSessions: CollectionConfig = {
     { name: 'status', type: 'select', options: [...sessionStatuses], defaultValue: 'scheduled', required: true, index: true },
     { name: 'topic', type: 'text', maxLength: 200 },
     { name: 'notes', type: 'textarea', maxLength: 2000 },
+    { name: 'studentFocus', type: 'number', min: 1, max: 5 },
+    { name: 'homeworkDone', type: 'checkbox' },
+    { name: 'behaviourNote', type: 'text', maxLength: 500 },
+    { name: 'skillsNote', type: 'text', maxLength: 500 },
   ],
   timestamps: true,
 }

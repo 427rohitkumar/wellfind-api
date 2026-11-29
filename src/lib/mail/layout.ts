@@ -45,18 +45,20 @@ export const warningBox = (title: string, lines: string[] | string): Block => {
 }
 
 export const actionButtons = (buttons: Array<{ label: string; url: string; primary?: boolean }>): Block => ({
-  html: `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:14px 0 22px;">
-    <tr>
-      ${buttons
-        .map((b) => {
-          const bg = b.primary ? '#35D0BA' : '#101D36'
-          const fg = b.primary ? '#101D36' : '#FFFFFF'
-          return `<td style="border-radius:10px;background:${bg};padding:0;margin-right:12px;display:inline-block;">
-            <a href="${esc(b.url)}" style="display:inline-block;padding:12px 22px;font-size:14px;font-weight:700;color:${fg};text-decoration:none;border-radius:10px;">${esc(b.label)}</a>
-          </td>`
-        })
-        .join('<td style="width:12px;display:inline-block;"></td>')}
-    </tr>
+  html: `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:14px 0 12px;">
+    ${buttons
+      .map((b) => {
+        const bg = b.primary ? '#35D0BA' : '#101D36'
+        const fg = b.primary ? '#101D36' : '#FFFFFF'
+        return `<tr><td style="padding:0 0 12px 0;">
+          <table role="presentation" cellspacing="0" cellpadding="0"><tr>
+            <td style="border-radius:10px;background:${bg};">
+              <a href="${esc(b.url)}" style="display:inline-block;padding:12px 22px;font-size:14px;font-weight:700;color:${fg};text-decoration:none;border-radius:10px;">${esc(b.label)}</a>
+            </td>
+          </tr></table>
+        </td></tr>`
+      })
+      .join('')}
   </table>`,
   text: buttons.map((b) => `${b.label}: ${b.url}`).join('\n'),
 })
