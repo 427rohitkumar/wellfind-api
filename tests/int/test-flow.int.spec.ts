@@ -3,6 +3,9 @@ import { getPayload } from 'payload'
 import config from '@/payload.config'
 import { POST as adminCreate } from '@/app/api/admin/enquiry-tests/route'
 import { GET as adminGet, PATCH as adminPatch } from '@/app/api/admin/enquiry-tests/[id]/route'
+import { POST as adminCreatePaymentLink } from '@/app/api/admin/enquiry-tests/[id]/payment-link/route'
+import { GET as publicTestPaymentGet } from '@/app/api/public/test-payments/[token]/route'
+import { handleEnquiryTestWebhookEvent } from '@/services/enquiryTestService'
 import { GET as academicList } from '@/app/api/admin/academic-tests/route'
 import { GET as myTests } from '@/app/api/teachers/me/tests/route'
 import { GET as myTest, PATCH as saveResult } from '@/app/api/teachers/me/tests/[id]/route'
@@ -161,5 +164,61 @@ describe('physical test flow', () => {
 
     expect((await academicList(req('tester', 'GET', undefined, 'http://localhost:3000/api/admin/academic-tests'))).status).toBe(403)
     expect((await academicList(req(null, 'GET', undefined, 'http://localhost:3000/api/admin/academic-tests'))).status).toBe(401)
+  })
+
+  it('creates a WhatsApp payment link, exposes safe public details, and marks paid via webhook', async () => {
+    const payEnquiry = await payload.create({
+      collection: 'student-enquiries',
+      data: {
+        name: `Pay Link Student ${TAG}`,
+        phoneNumber: '9876543219',
+        studentClass: 'Class 8',
+        subjects: [{ subject: 'Maths' }],
+        preferredTiming: 'Morning',
+        locality: 'Kankarbagh',
+        budgetRange: '3000-4000',
+        agreedToPolicy: true,
+      },
+      overrideAccess: true,
+    })
+    for (const enquiryStatus of ['contacted', 'in_progress']) {
+      await payload.update({ collection: 'student-enquiries', id: payEnquiry.id, data: { enquiryStatus }, overrideAccess: true })
+    }
+    const created = await j(await adminCreate(req('admin', 'POST', { studentEnquiryId: payEnquiry.id, mode: 'digital' })))
+    expect(created.s).toBe(201)
+    const testId = created.b.data.id as number
+
+    const link = await j(await adminCreatePaymentLink(req('admin', 'POST'), ctx(testId)))
+    expect(link.s).toBe(200)
+    const token = link.b.data.paymentToken as string
+    expect(token).toMatch(/^[a-f0-9]{32}$/)
+    expect(link.b.data.paymentUrl).toContain(`/pay/test/${token}`)
+    expect(link.b.data.whatsappUrl).toContain('https://wa.me/91')
+    expect(link.b.data.whatsappMessage).toContain(token)
+
+    // Public GET must expose fee/mode/student name & class without leaking phoneNumber
+    const pub = await j(await publicTestPaymentGet(new Request(`http://localhost:3000/api/public/test-payments/${token}`), { params: Promise.resolve({ token }) } as any))
+    expect(pub.s).toBe(200)
+    expect(pub.b.data).toMatchObject({ id: testId, mode: 'digital', fee: 49, paymentStatus: 'pending' })
+    expect(pub.b.data.student.phoneNumber).toBeUndefined()
+
+    // Simulate Razorpay order attached + webhook payment.captured
+    await payload.update({
+      collection: 'enquiry-tests',
+      id: testId,
+      data: { payment: { paymentToken: token, status: 'pending', razorpayOrderId: 'order_test_flow_99' } },
+      overrideAccess: true,
+    })
+    const handled = await handleEnquiryTestWebhookEvent(payload, 'order_test_flow_99', 'payment.captured', {
+      id: 'pay_test_flow_99',
+      order_id: 'order_test_flow_99',
+      amount: 4900,
+      currency: 'INR',
+      status: 'captured',
+    })
+    expect(handled).toBe(true)
+
+    const after = await j(await adminGet(req('admin'), ctx(testId)))
+    expect(after.b.data.payment).toMatchObject({ status: 'paid', reference: 'pay_test_flow_99' })
   })
 })

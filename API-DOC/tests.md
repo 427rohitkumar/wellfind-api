@@ -17,9 +17,22 @@ Needs `tests` access. Service `services/enquiryTestService.ts`.
 |---|---|
 | `GET, POST /api/admin/enquiry-tests` | List; request `{ studentEnquiryId, mode }` |
 | `GET, PATCH /api/admin/enquiry-tests/:id` | Payment, tester, schedule, venue, status |
+| `POST /api/admin/enquiry-tests/:id/payment-link` | Generate public `/pay/test/:token` link + WhatsApp message & `wa.me` URL |
 | `GET /api/admin/enquiry-tests/testers` | Active teacher accounts |
 
 For `mode: "physical"`: the tester must be an active teacher (`400` otherwise), and `report` or `status: "report_ready"` in a staff `PATCH` returns `409`.
+
+## Entry tests: public Razorpay payment link
+
+No auth required; token is a 32-char hex string on `enquiry-tests.payment.paymentToken`.
+
+| Route | Use |
+|---|---|
+| `GET /api/public/test-payments/:token` | Safe summary (`mode`, `fee`, `paymentStatus`, student name/class; no phone number) |
+| `POST /api/public/test-payments/:token/order` | Create Razorpay order and store `payment.razorpayOrderId` |
+| `POST /api/public/test-payments/:token/verify` | Verify Checkout HMAC + capture/confirm with Razorpay and mark `payment.status = "paid"` |
+
+Razorpay webhook (`POST /api/payments/razorpay/webhook`) also handles `payment.captured`, `order.paid`, and `payment.authorized` matching `enquiry-tests.payment.razorpayOrderId`.
 
 ## Entry tests: allocated teacher
 

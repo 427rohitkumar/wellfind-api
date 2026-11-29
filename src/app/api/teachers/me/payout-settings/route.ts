@@ -67,12 +67,56 @@ export async function POST(request: Request): Promise<Response> {
       return apiError('Invalid JSON payload.', 400)
     }
 
+    if (body?.methods !== undefined && !Array.isArray(body.methods)) {
+      return apiError('methods must be an array.', 400)
+    }
+
+    const UPI_REGEX = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z0-9.-]{2,64}$/
+    const ACCOUNT_REGEX = /^\d{9,18}$/
+    const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/
+
     const rawMethods = Array.isArray(body?.methods) ? body.methods : []
     const primaryId = body?.primaryId || null
 
     const processedMethods = []
-    for (const m of rawMethods) {
+    for (let idx = 0; idx < rawMethods.length; idx++) {
+      const m = rawMethods[idx]
+      if (!m || typeof m !== 'object') {
+        return apiError(`Method at index ${idx} must be an object.`, 400)
+      }
       const item = { ...m }
+      if (item.type !== 'upi' && item.type !== 'bank') {
+        return apiError(`Invalid payout method type at index ${idx}. Must be 'upi' or 'bank'.`, 400)
+      }
+      const holder = typeof item.accountHolderName === 'string' ? item.accountHolderName.trim() : ''
+      if (holder.length < 2) {
+        return apiError(`Account holder name is required for method #${idx + 1}.`, 400)
+      }
+      item.accountHolderName = holder
+
+      if (item.type === 'upi') {
+        const upi = typeof item.upiId === 'string' ? item.upiId.trim() : ''
+        if (!UPI_REGEX.test(upi)) {
+          return apiError(`Invalid UPI ID "${upi || ''}" for method #${idx + 1}.`, 400)
+        }
+        item.upiId = upi
+      } else {
+        const cleanAcc = typeof item.accountNumber === 'string' ? item.accountNumber.replace(/[\s-]/g, '').trim() : ''
+        if (!ACCOUNT_REGEX.test(cleanAcc)) {
+          return apiError(`Bank account number must be 9 to 18 digits for method #${idx + 1}.`, 400)
+        }
+        const ifsc = typeof item.ifscCode === 'string' ? item.ifscCode.trim().toUpperCase() : ''
+        if (!IFSC_REGEX.test(ifsc)) {
+          return apiError(`Invalid IFSC code "${ifsc || ''}" for method #${idx + 1}.`, 400)
+        }
+        const bank = typeof item.bankName === 'string' ? item.bankName.trim() : ''
+        if (!bank) {
+          return apiError(`Bank name is required for method #${idx + 1}.`, 400)
+        }
+        item.accountNumber = cleanAcc
+        item.ifscCode = ifsc
+        item.bankName = bank
+      }
 
       // Check if QR code is a Base64 Data URL or needs Cloudinary upload
       if (

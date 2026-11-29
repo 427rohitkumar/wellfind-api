@@ -1,5 +1,7 @@
+import { randomBytes } from 'crypto'
 import type { Payload } from 'payload'
 import type { AuthUserRecord } from '@/lib/api'
+import { capturePayment, createOrder, fetchPayment, getRazorpayConfig, verifyCheckoutSignature, type RazorpayPayment } from '@/lib/razorpay'
 import { testModes, testPaymentStatuses, testStatuses, type TestMode, type TestStatus } from '@/collections/EnquiryTests'
 import { extractRelationId, extractSubjectNames, parsePaginationParams, parsePositiveIntId } from '@/lib/studentValidation'
 import { ServiceError } from '@/services/studentService'
@@ -65,6 +67,8 @@ export function serializeTest(doc: Record<string, any>) {
       paidAt: doc.payment?.paidAt ?? null,
       reference: doc.payment?.reference ?? null,
       note: doc.payment?.note ?? null,
+      paymentToken: doc.payment?.paymentToken ?? null,
+      razorpayOrderId: doc.payment?.razorpayOrderId ?? null,
     },
     studentEnquiryId: extractRelationId(doc.studentEnquiry),
     student: enquiry
@@ -487,4 +491,232 @@ export async function listTesters(payload: Payload) {
     if (typeof uid === 'number') nameByUser.set(uid, p.name)
   }
   return users.map((u) => ({ id: u.id, email: u.email, role: u.role, name: nameByUser.get(u.id) || String(u.email).split('@')[0] }))
+}
+
+const getClientBaseUrl = () => (process.env.CLIENT_URL || process.env.PUBLIC_WEB_URL || 'https://wellfindacademic.com').replace(/\/+$/, '')
+
+function normalizeWhatsappPhone(raw: unknown): string {
+  const digits = String(raw || '').replace(/\D/g, '')
+  if (digits.length === 10) return `91${digits}`
+  if (digits.length >= 11 && digits.length <= 15) return digits
+  return ''
+}
+
+function buildPaymentShareData(doc: Record<string, any>) {
+  const token = String(doc.payment?.paymentToken || '')
+  const paymentUrl = `${getClientBaseUrl()}/pay/test/${token}`
+  const enquiry = doc.studentEnquiry && typeof doc.studentEnquiry === 'object' ? doc.studentEnquiry : null
+  const studentName = enquiry?.name ? String(enquiry.name) : 'Student'
+  const studentClass = enquiry?.studentClass ? ` (${enquiry.studentClass})` : ''
+  const modeLabel = doc.mode === 'physical' ? 'Home Visit (Physical)' : 'Online (Digital)'
+  const fee = Number(doc.fee || 0)
+  const whatsappMessage = [
+    `Hello ${studentName},`,
+    `Your Wellfind Academic ${modeLabel} Assessment Test is ready for payment.`,
+    `Student: ${studentName}${studentClass}`,
+    `Test Mode: ${modeLabel}`,
+    `Test Fee: ₹${fee}`,
+    ``,
+    `Please pay securely using this link:`,
+    paymentUrl,
+    ``,
+    `Once paid, our team will confirm your test schedule.`,
+  ].join('\n')
+  const phone = normalizeWhatsappPhone(enquiry?.phoneNumber)
+  const whatsappUrl = phone ? `https://wa.me/${phone}?text=${encodeURIComponent(whatsappMessage)}` : `https://wa.me/?text=${encodeURIComponent(whatsappMessage)}`
+  return { paymentToken: token, paymentUrl, whatsappMessage, whatsappUrl }
+}
+
+/** Generate (or reuse) a public payment link and WhatsApp message for an enquiry test. */
+export async function createTestPaymentLink(payload: Payload, id: number, admin: AuthUserRecord) {
+  const doc = await load(payload, id)
+  if (doc.status === 'cancelled') throw new ServiceError('Cannot create a payment link for a cancelled test.', 409)
+  if (doc.payment?.status === 'paid' || doc.payment?.status === 'waived') {
+    throw new ServiceError('This test payment is already settled.', 409)
+  }
+
+  let token = typeof doc.payment?.paymentToken === 'string' && doc.payment.paymentToken.trim() ? doc.payment.paymentToken.trim() : ''
+  if (!token) {
+    token = randomBytes(16).toString('hex')
+    await (payload as any).update({
+      collection: 'enquiry-tests',
+      id,
+      data: {
+        payment: { ...(doc.payment ?? {}), paymentToken: token },
+        history: [...(Array.isArray(doc.history) ? doc.history : []), note('payment_link_created', admin, 'Payment link generated for WhatsApp')],
+      },
+      overrideAccess: true,
+    })
+  }
+
+  const fresh = await load(payload, id)
+  return { test: serializeTest(fresh), ...buildPaymentShareData(fresh) }
+}
+
+export function serializePublicTestPayment(doc: Record<string, any>) {
+  const enquiry = doc.studentEnquiry && typeof doc.studentEnquiry === 'object' ? doc.studentEnquiry : null
+  return {
+    id: doc.id,
+    mode: doc.mode as TestMode,
+    fee: Number(doc.fee || 0),
+    status: doc.status as TestStatus,
+    paymentStatus: (doc.payment?.status ?? 'pending') as string,
+    paidAt: doc.payment?.paidAt ?? null,
+    paymentReference: doc.payment?.reference ?? null,
+    scheduledAt: doc.scheduledAt ?? null,
+    student: enquiry
+      ? {
+          name: enquiry.name,
+          studentClass: enquiry.studentClass,
+          subjects: extractSubjectNames(enquiry.subjects),
+          locality: enquiry.locality,
+        }
+      : null,
+  }
+}
+
+async function findTestByToken(payload: Payload, token: string): Promise<Record<string, any>> {
+  const clean = token.trim()
+  if (!/^[a-f0-9]{16,64}$/i.test(clean)) throw new ServiceError('Payment link not found.', 404)
+  const res = await (payload as any).find({
+    collection: 'enquiry-tests',
+    where: { 'payment.paymentToken': { equals: clean } },
+    limit: 1,
+    depth: 1,
+    overrideAccess: true,
+  })
+  const doc = res.docs?.[0] as Record<string, any> | undefined
+  if (!doc) throw new ServiceError('Payment link not found or expired.', 404)
+  return doc
+}
+
+export async function getPublicTestPayment(payload: Payload, token: string) {
+  return serializePublicTestPayment(await findTestByToken(payload, token))
+}
+
+export async function createPublicTestPaymentOrder(payload: Payload, token: string) {
+  const doc = await findTestByToken(payload, token)
+  if (doc.status === 'cancelled') throw new ServiceError('This test has been cancelled.', 409)
+  if (doc.payment?.status === 'paid' || doc.payment?.status === 'waived') {
+    throw new ServiceError('This test fee is already paid.', 409)
+  }
+
+  const { keyId, keySecret } = getRazorpayConfig()
+  if (!keyId || !keySecret) throw new ServiceError('Online payment gateway is not configured.', 503)
+
+  const amountPaise = Math.round(Number(doc.fee || 0) * 100)
+  if (amountPaise <= 0) throw new ServiceError('Invalid test fee amount.', 400)
+
+  const order = await createOrder({
+    amountPaise,
+    receipt: `test_${doc.id}_${Date.now()}`,
+    notes: { kind: 'enquiry_test', testId: String(doc.id), paymentToken: token },
+  })
+
+  await (payload as any).update({
+    collection: 'enquiry-tests',
+    id: doc.id,
+    data: { payment: { ...(doc.payment ?? {}), razorpayOrderId: order.id } },
+    overrideAccess: true,
+  })
+
+  return {
+    orderId: order.id,
+    amount: order.amount,
+    currency: order.currency,
+    keyId,
+    test: serializePublicTestPayment(doc),
+  }
+}
+
+async function markTestPaidInternal(payload: Payload, doc: Record<string, any>, paymentId: string, noteText: string) {
+  if (doc.payment?.status === 'paid') return doc
+  const now = new Date().toISOString()
+  await (payload as any).update({
+    collection: 'enquiry-tests',
+    id: doc.id,
+    data: {
+      payment: {
+        ...(doc.payment ?? {}),
+        status: 'paid',
+        paidAt: now,
+        reference: paymentId.slice(0, 120),
+        note: noteText.slice(0, 300),
+      },
+      history: [...(Array.isArray(doc.history) ? doc.history : []), { type: 'payment_paid', at: now, note: `${noteText} (${paymentId})`.slice(0, 290) }],
+    },
+    overrideAccess: true,
+  })
+  return load(payload, doc.id)
+}
+
+export async function verifyPublicTestPayment(payload: Payload, token: string, body: Record<string, unknown>) {
+  const orderId = typeof body.razorpay_order_id === 'string' ? body.razorpay_order_id.trim() : ''
+  const paymentId = typeof body.razorpay_payment_id === 'string' ? body.razorpay_payment_id.trim() : ''
+  const signature = typeof body.razorpay_signature === 'string' ? body.razorpay_signature.trim() : ''
+  if (!orderId || !paymentId || !signature) {
+    throw bad('razorpay_payment_id', 'razorpay_order_id, razorpay_payment_id and razorpay_signature are required.')
+  }
+
+  const doc = await findTestByToken(payload, token)
+  if (doc.payment?.status === 'paid') {
+    return { alreadyPaid: true, test: serializePublicTestPayment(doc) }
+  }
+  if (doc.payment?.razorpayOrderId && doc.payment.razorpayOrderId !== orderId) {
+    throw bad('razorpay_order_id', 'Order does not match this test.')
+  }
+  if (!verifyCheckoutSignature(orderId, paymentId, signature)) {
+    throw bad('razorpay_signature', 'Invalid payment signature.')
+  }
+
+  const amountPaise = Math.round(Number(doc.fee || 0) * 100)
+  let rzpPayment = await fetchPayment(paymentId)
+  if (rzpPayment.order_id && rzpPayment.order_id !== orderId) {
+    throw bad('razorpay_order_id', 'Payment belongs to another order.')
+  }
+  if (rzpPayment.amount !== amountPaise) {
+    throw bad('amount', 'Paid amount does not match test fee.')
+  }
+  if (rzpPayment.status === 'authorized') {
+    rzpPayment = await capturePayment(paymentId, amountPaise)
+  }
+  if (rzpPayment.status !== 'captured') {
+    throw new ServiceError(`Payment is ${rzpPayment.status}, not captured yet.`, 400)
+  }
+
+  const updated = await markTestPaidInternal(payload, doc, paymentId, 'Paid online via Razorpay')
+  return { alreadyPaid: false, test: serializePublicTestPayment(updated) }
+}
+
+/** Handle Razorpay webhook events belonging to an enquiry test payment order. */
+export async function handleEnquiryTestWebhookEvent(
+  payload: Payload,
+  orderId: string,
+  eventType: string,
+  entity?: RazorpayPayment,
+): Promise<boolean> {
+  const res = await (payload as any).find({
+    collection: 'enquiry-tests',
+    where: { 'payment.razorpayOrderId': { equals: orderId } },
+    limit: 1,
+    depth: 0,
+    overrideAccess: true,
+  })
+  const doc = res.docs?.[0] as Record<string, any> | undefined
+  if (!doc) return false
+
+  const amountPaise = Math.round(Number(doc.fee || 0) * 100)
+  if ((eventType === 'payment.captured' || eventType === 'order.paid') && entity) {
+    if (entity.amount === amountPaise) {
+      await markTestPaidInternal(payload, doc, entity.id, 'Paid online via Razorpay webhook')
+    }
+  } else if (eventType === 'payment.authorized' && entity) {
+    if (entity.amount === amountPaise) {
+      const captured = await capturePayment(entity.id, entity.amount).catch(() => null)
+      if (captured?.status === 'captured') {
+        await markTestPaidInternal(payload, doc, captured.id, 'Paid online via Razorpay webhook')
+      }
+    }
+  }
+  return true
 }

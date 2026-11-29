@@ -1,6 +1,7 @@
 import type { Payload } from 'payload'
 import type { AuthUserRecord } from '@/lib/api'
 import { getMailConfig } from '@/lib/mail/config'
+import { handleEnquiryTestWebhookEvent } from '@/services/enquiryTestService'
 import {
   capturePayment,
   createOrder,
@@ -407,7 +408,10 @@ export async function handleRazorpayWebhook(
   if (!orderId) return { ok: true, status: 200, message: 'Ignored (no order).' }
 
   const row = await findByOrderId(payload, orderId)
-  if (!row) return { ok: true, status: 200, message: 'Ignored (unknown order).' }
+  if (!row) {
+    const handledTest = await handleEnquiryTestWebhookEvent(payload, orderId, type, entity)
+    return { ok: true, status: 200, message: handledTest ? 'Processed (enquiry test).' : 'Ignored (unknown order).' }
+  }
   if (eventId && (row.events ?? []).some((e: any) => e.eventId === eventId)) {
     return { ok: true, status: 200, message: 'Duplicate event ignored.' }
   }

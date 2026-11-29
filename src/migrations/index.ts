@@ -4,6 +4,7 @@ import * as migration_20261122_195151_account_deletion from './20261122_195151_a
 import * as migration_20261124_112458_add_roles_to_users from './20261124_112458_add_roles_to_users';
 import * as migration_20261128_063005_test_flow from './20261128_063005_test_flow';
 import * as migration_20261128_191000_enquiry_intent from './20261128_191000_enquiry_intent';
+import * as migration_20261129_004000_test_payment_link from './20261129_004000_test_payment_link';
 
 export const migrations = [
   {
@@ -35,5 +36,10 @@ export const migrations = [
     up: migration_20261128_191000_enquiry_intent.up,
     down: migration_20261128_191000_enquiry_intent.down,
     name: '20261128_191000_enquiry_intent'
+  },
+  {
+    up: migration_20261129_004000_test_payment_link.up,
+    down: migration_20261129_004000_test_payment_link.down,
+    name: '20261129_004000_test_payment_link'
   },
 ];

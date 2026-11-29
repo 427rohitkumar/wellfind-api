@@ -44,6 +44,8 @@ export const EnquiryTests: CollectionConfig = {
         { name: 'paidAt', type: 'date' },
         { name: 'reference', type: 'text', maxLength: 120 },
         { name: 'note', type: 'text', maxLength: 300 },
+        { name: 'paymentToken', type: 'text', maxLength: 64, unique: true, index: true },
+        { name: 'razorpayOrderId', type: 'text', maxLength: 80, index: true },
       ],
     },
     { name: 'tester', type: 'relationship', relationTo: 'users', admin: { description: 'Person who conducts a physical test.' } },

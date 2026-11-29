@@ -347,6 +347,14 @@ export interface StudentEnquiry {
    */
   enquirySource?: ('website' | 'phone_call' | 'email' | 'referral' | 'network' | 'other') | null;
   /**
+   * Whether the visitor requested a direct tutor or came from the Assessment Test flow (test_and_tutor).
+   */
+  inquiryIntent?: ('tutor_only' | 'test_and_tutor') | null;
+  /**
+   * Optional test mode chosen on the website (digital = Online ₹49, physical = Offline ₹99).
+   */
+  preferredTestMode?: ('digital' | 'physical') | null;
+  /**
    * Optional additional notes from the enquirer.
    */
   additionalNotes?: string | null;
@@ -380,6 +388,11 @@ export interface StudentEnquiry {
    */
   testVenue?: string | null;
   testNotes?: string | null;
+  /**
+   * True when admin/parent chose to skip the optional assessment test.
+   */
+  testSkipped?: boolean | null;
+  testSkippedAt?: string | null;
   /**
    * Mandatory reason when closing or reopening an enquiry. Forwarded to the audit log and reset.
    */
@@ -573,6 +586,8 @@ export interface EnquiryTest {
     paidAt?: string | null;
     reference?: string | null;
     note?: string | null;
+    paymentToken?: string | null;
+    razorpayOrderId?: string | null;
   };
   /**
    * Person who conducts a physical test.
@@ -1613,6 +1628,8 @@ export interface StudentEnquiriesSelect<T extends boolean = true> {
   name?: T;
   phoneNumber?: T;
   enquirySource?: T;
+  inquiryIntent?: T;
+  preferredTestMode?: T;
   additionalNotes?: T;
   agreedToPolicy?: T;
   markAsRead?: T;
@@ -1623,6 +1640,8 @@ export interface StudentEnquiriesSelect<T extends boolean = true> {
   testScheduledAt?: T;
   testVenue?: T;
   testNotes?: T;
+  testSkipped?: T;
+  testSkippedAt?: T;
   changeReason?: T;
   updatedAt?: T;
   createdAt?: T;
@@ -1802,6 +1821,8 @@ export interface EnquiryTestsSelect<T extends boolean = true> {
         paidAt?: T;
         reference?: T;
         note?: T;
+        paymentToken?: T;
+        razorpayOrderId?: T;
       };
   tester?: T;
   scheduledAt?: T;
