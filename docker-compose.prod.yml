@@ -13,3 +13,14 @@ services:
       - ./media:/app/media
       - ./teacher-documents:/app/teacher-documents
       - ./user-files:/app/user-files
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: builder
+    env_file:
+      - .env
+    profiles:
+      - migrate
+    command: ["sh", "-c", "CI=true NODE_OPTIONS=--no-deprecation ./node_modules/.bin/payload migrate"]

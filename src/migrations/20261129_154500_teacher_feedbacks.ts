@@ -39,11 +39,24 @@ export async function up({ db }: MigrateUpArgs): Promise<void> {
     CREATE INDEX IF NOT EXISTS "teacher_feedbacks_student_idx" ON "teacher_feedbacks" USING btree ("student_id");
     CREATE INDEX IF NOT EXISTS "teacher_feedbacks_teacher_idx" ON "teacher_feedbacks" USING btree ("teacher_id");
     CREATE INDEX IF NOT EXISTS "teacher_feedbacks_created_at_idx" ON "teacher_feedbacks" USING btree ("created_at");
+
+    ALTER TABLE "payload_locked_documents_rels"
+      ADD COLUMN IF NOT EXISTS "teacher_feedbacks_id" integer;
+    CREATE INDEX IF NOT EXISTS "payload_locked_documents_rels_teacher_feedbacks_id_idx"
+      ON "payload_locked_documents_rels" USING btree ("teacher_feedbacks_id");
+    DO $$ BEGIN
+      ALTER TABLE "payload_locked_documents_rels"
+        ADD CONSTRAINT "payload_locked_documents_rels_teacher_feedbacks_fk"
+        FOREIGN KEY ("teacher_feedbacks_id") REFERENCES "public"."teacher_feedbacks"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+    EXCEPTION WHEN duplicate_object THEN null; END $$;
   `)
 }
 
 export async function down({ db }: MigrateDownArgs): Promise<void> {
   await db.execute(sql`
+    ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT IF EXISTS "payload_locked_documents_rels_teacher_feedbacks_fk";
+    DROP INDEX IF EXISTS "payload_locked_documents_rels_teacher_feedbacks_id_idx";
+    ALTER TABLE "payload_locked_documents_rels" DROP COLUMN IF EXISTS "teacher_feedbacks_id";
     DROP TABLE IF EXISTS "teacher_feedbacks" CASCADE;
     DROP INDEX IF EXISTS "teacher_allocations_feedback_token_idx";
     ALTER TABLE "teacher_allocations" DROP COLUMN IF EXISTS "feedback_token";
