@@ -23,4 +23,4 @@ services:
       - .env
     profiles:
       - migrate
-    command: ["sh", "-c", "CI=true NODE_OPTIONS=--no-deprecation ./node_modules/.bin/payload migrate"]
+    command: ["sh", "-c", "NODE_ENV=production CI=true NODE_OPTIONS=--no-deprecation ./node_modules/.bin/tsx scripts/clear-dev-migration-marker.ts && NODE_ENV=production CI=true NODE_OPTIONS=--no-deprecation ./node_modules/.bin/payload migrate"]
