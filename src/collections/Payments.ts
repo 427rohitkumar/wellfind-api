@@ -2,7 +2,7 @@ import { canRead, canWrite } from '@/lib/permissions'
 import type { CollectionConfig } from 'payload'
 import { isActiveSuperAdmin } from '@/lib/auth'
 
-export const paymentCategories = ['teacher_registration', 'tuition_fee', 'other'] as const
+export const paymentCategories = ['teacher_registration', 'tuition_fee', 'enquiry_test', 'other'] as const
 export type PaymentCategory = (typeof paymentCategories)[number]
 
 export const paymentStatuses = ['created', 'paid', 'failed', 'refunded'] as const
@@ -11,6 +11,7 @@ export type PaymentStatus = (typeof paymentStatuses)[number]
 export const paymentCategoryLabels: Record<PaymentCategory, string> = {
   teacher_registration: 'Teacher registration',
   tuition_fee: 'Tuition fee',
+  enquiry_test: 'Assessment test',
   other: 'Other',
 }
 
@@ -67,6 +68,8 @@ export const Payments: CollectionConfig = {
     { name: 'payerPhone', type: 'text', maxLength: 30 },
     { name: 'payerUser', type: 'relationship', relationTo: 'users' },
     { name: 'teacherEnquiry', type: 'relationship', relationTo: 'teacher-enquiries', index: true },
+    { name: 'enquiryTest', type: 'relationship', relationTo: 'enquiry-tests', index: true },
+    { name: 'allocation', type: 'relationship', relationTo: 'teacher-allocations', index: true },
     { name: 'description', type: 'text', maxLength: 300 },
     { name: 'paidAt', type: 'date', index: true },
     { name: 'failureReason', type: 'text', maxLength: 500 },

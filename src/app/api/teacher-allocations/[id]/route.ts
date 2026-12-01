@@ -23,7 +23,7 @@ export async function PATCH(request: Request, context: Ctx): Promise<Response> {
     if (!pre.ok) return pre.response
     const body = await parseJsonObject(request)
     if (!body.ok) return body.response
-    const result = await updateAllocation(pre.payload, pre.entityId, body.data)
+    const result = await updateAllocation(pre.payload, pre.entityId, body.data, pre.user)
     return apiSuccess(result, 'Teacher allocation updated successfully.')
   } catch (err: unknown) {
     return handleRouteError(err, 'Failed to update teacher allocation.')

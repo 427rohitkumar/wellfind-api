@@ -67,6 +67,18 @@ export const TeacherAllocations: CollectionConfig = {
     },
     { name: 'commissionAmount', type: 'number', admin: { readOnly: true } },
     { name: 'teacherPayout', type: 'number', admin: { readOnly: true } },
+    {
+      name: 'collectionMode',
+      type: 'select',
+      options: ['platform', 'direct_to_teacher', 'hybrid'],
+      defaultValue: 'hybrid',
+    },
+    { name: 'effectiveStartDate', type: 'date' },
+    { name: 'effectiveEndDate', type: 'date' },
+    { name: 'pausedAt', type: 'date' },
+    { name: 'replacedFromAllocation', type: 'relationship', relationTo: 'teacher-allocations' },
+    { name: 'commissionOverrideReason', type: 'textarea', maxLength: 2000 },
+    { name: 'commissionOverrideBy', type: 'relationship', relationTo: 'users' },
     { name: 'allocatedBy', type: 'relationship', relationTo: 'users', required: true },
     { name: 'allocatedAt', type: 'date', required: true },
     {

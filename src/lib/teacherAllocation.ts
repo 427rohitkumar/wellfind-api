@@ -3,6 +3,7 @@ export const allocationStatuses = [
   'accepted',
   'rejected',
   'active',
+  'paused',
   'completed',
   'cancelled',
 ] as const
@@ -13,12 +14,14 @@ export const ACTIVE_ALLOCATION_STATUSES: readonly AllocationStatus[] = [
   'assigned',
   'accepted',
   'active',
+  'paused',
 ]
 
 export const VALID_ALLOCATION_TRANSITIONS: Record<AllocationStatus, readonly AllocationStatus[]> = {
   assigned: ['accepted', 'rejected', 'cancelled'],
-  accepted: ['active', 'cancelled'],
-  active: ['completed', 'cancelled'],
+  accepted: ['active', 'paused', 'cancelled'],
+  active: ['paused', 'completed', 'cancelled'],
+  paused: ['active', 'completed', 'cancelled'],
   rejected: [],
   completed: [],
   cancelled: [],
@@ -47,15 +50,32 @@ export interface AllocationTerms {
   teacherPayout: number
 }
 
-const round2 = (n: number) => Math.round(n * 100) / 100
+const toPaise = (rupees: number) => Math.round(rupees * 100)
+const toRupees = (paise: number) => paise / 100
 
-/** Derives Wellfind's commission and the teacher's payout from fee and commission %. */
+/** Derives Wellfind's commission and the teacher's payout from fee and commission % using integer paise. */
 export function computeAllocationTerms(monthlyFee: number, commissionPercent: number): AllocationTerms {
-  const commissionAmount = round2((monthlyFee * commissionPercent) / 100)
+  const feePaise = toPaise(monthlyFee)
+  const commissionPaise = Math.round((feePaise * commissionPercent) / 100)
+  const payoutPaise = feePaise - commissionPaise
   return {
-    monthlyFee: round2(monthlyFee),
+    monthlyFee: toRupees(feePaise),
+    commissionPercent: Math.round(commissionPercent * 100) / 100,
+    commissionAmount: toRupees(commissionPaise),
+    teacherPayout: toRupees(payoutPaise),
+  }
+}
+
+/** Derives Wellfind's commission and effective % from parent monthly fee and agreed teacher payout. */
+export function computeAllocationTermsFromPayout(monthlyFee: number, teacherPayout: number): AllocationTerms {
+  const feePaise = toPaise(monthlyFee)
+  const payoutPaise = toPaise(teacherPayout)
+  const commissionPaise = feePaise - payoutPaise
+  const commissionPercent = feePaise > 0 ? Math.round((commissionPaise / feePaise) * 10000) / 100 : 0
+  return {
+    monthlyFee: toRupees(feePaise),
     commissionPercent,
-    commissionAmount,
-    teacherPayout: round2(monthlyFee - commissionAmount),
+    commissionAmount: toRupees(commissionPaise),
+    teacherPayout: toRupees(payoutPaise),
   }
 }

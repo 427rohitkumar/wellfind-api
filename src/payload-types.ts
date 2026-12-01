@@ -96,6 +96,13 @@ export interface Config {
     'teacher-profiles': TeacherProfile;
     'email-logs': EmailLog;
     payments: Payment;
+    'financial-accounts': FinancialAccount;
+    'financial-agreements': FinancialAgreement;
+    'monthly-commission-records': MonthlyCommissionRecord;
+    'business-expenses': BusinessExpense;
+    'financial-transactions': FinancialTransaction;
+    'financial-scenarios': FinancialScenario;
+    'financial-audit-logs': FinancialAuditLog;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
     'payload-preferences': PayloadPreference;
@@ -132,6 +139,13 @@ export interface Config {
     'teacher-profiles': TeacherProfilesSelect<false> | TeacherProfilesSelect<true>;
     'email-logs': EmailLogsSelect<false> | EmailLogsSelect<true>;
     payments: PaymentsSelect<false> | PaymentsSelect<true>;
+    'financial-accounts': FinancialAccountsSelect<false> | FinancialAccountsSelect<true>;
+    'financial-agreements': FinancialAgreementsSelect<false> | FinancialAgreementsSelect<true>;
+    'monthly-commission-records': MonthlyCommissionRecordsSelect<false> | MonthlyCommissionRecordsSelect<true>;
+    'business-expenses': BusinessExpensesSelect<false> | BusinessExpensesSelect<true>;
+    'financial-transactions': FinancialTransactionsSelect<false> | FinancialTransactionsSelect<true>;
+    'financial-scenarios': FinancialScenariosSelect<false> | FinancialScenariosSelect<true>;
+    'financial-audit-logs': FinancialAuditLogsSelect<false> | FinancialAuditLogsSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
     'payload-preferences': PayloadPreferencesSelect<false> | PayloadPreferencesSelect<true>;
@@ -143,9 +157,11 @@ export interface Config {
   fallbackLocale: null;
   globals: {
     'teacher-evaluation-config': TeacherEvaluationConfig;
+    'financial-settings': FinancialSetting;
   };
   globalsSelect: {
     'teacher-evaluation-config': TeacherEvaluationConfigSelect<false> | TeacherEvaluationConfigSelect<true>;
+    'financial-settings': FinancialSettingsSelect<false> | FinancialSettingsSelect<true>;
   };
   locale: null;
   widgets: {
@@ -590,13 +606,30 @@ export interface EnquiryTest {
   fee: number;
   status: 'requested' | 'scheduled' | 'conducted' | 'report_ready' | 'cancelled';
   payment?: {
-    status?: ('pending' | 'paid' | 'waived') | null;
+    status?: ('pending' | 'paid' | 'waived' | 'failed' | 'refunded') | null;
     paidAt?: string | null;
     reference?: string | null;
     note?: string | null;
     paymentToken?: string | null;
     razorpayOrderId?: string | null;
+    refundedAt?: string | null;
+    refundReason?: string | null;
   };
+  testerSharePercent?: number | null;
+  testerPayoutPaise?: number | null;
+  wellfindSharePaise?: number | null;
+  testerPayoutStatus?: ('pending' | 'approved' | 'paid' | 'cancelled') | null;
+  testerPayoutPaidAt?: string | null;
+  testerPayoutReference?: string | null;
+  rateSnapshot?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
   /**
    * Person who conducts a physical test.
    */
@@ -680,7 +713,7 @@ export interface TeacherAllocation {
   student: number | Student;
   teacher: number | TeacherProfile;
   subject: string;
-  status: 'assigned' | 'accepted' | 'rejected' | 'active' | 'completed' | 'cancelled';
+  status: 'assigned' | 'accepted' | 'rejected' | 'active' | 'paused' | 'completed' | 'cancelled';
   allocationNotes?: string | null;
   /**
    * Weekly teaching slots set by the teacher.
@@ -703,6 +736,13 @@ export interface TeacherAllocation {
   commissionPercent?: number | null;
   commissionAmount?: number | null;
   teacherPayout?: number | null;
+  collectionMode?: ('platform' | 'direct_to_teacher' | 'hybrid') | null;
+  effectiveStartDate?: string | null;
+  effectiveEndDate?: string | null;
+  pausedAt?: string | null;
+  replacedFromAllocation?: (number | null) | TeacherAllocation;
+  commissionOverrideReason?: string | null;
+  commissionOverrideBy?: (number | null) | User;
   allocatedBy: number | User;
   allocatedAt: string;
   /**
@@ -1107,6 +1147,11 @@ export interface TeacherPayout {
     | number
     | boolean
     | null;
+  status: 'pending' | 'approved' | 'processing' | 'paid' | 'failed' | 'cancelled';
+  isPartial?: boolean | null;
+  approvedBy?: (number | null) | User;
+  approvedAt?: string | null;
+  reversalTransactionId?: string | null;
   note?: string | null;
   recordedBy?: (number | null) | User;
   updatedAt: string;
@@ -1343,7 +1388,7 @@ export interface EmailLog {
  */
 export interface Payment {
   id: number;
-  category: 'teacher_registration' | 'tuition_fee' | 'other';
+  category: 'teacher_registration' | 'tuition_fee' | 'enquiry_test' | 'other';
   status: 'created' | 'paid' | 'failed' | 'refunded';
   /**
    * Amount in INR (rupees).
@@ -1367,6 +1412,8 @@ export interface Payment {
   payerPhone?: string | null;
   payerUser?: (number | null) | User;
   teacherEnquiry?: (number | null) | TeacherEnquiry;
+  enquiryTest?: (number | null) | EnquiryTest;
+  allocation?: (number | null) | TeacherAllocation;
   description?: string | null;
   paidAt?: string | null;
   failureReason?: string | null;
@@ -1384,6 +1431,242 @@ export interface Payment {
         id?: string | null;
       }[]
     | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "financial-accounts".
+ */
+export interface FinancialAccount {
+  id: number;
+  code: string;
+  name: string;
+  accountType: 'asset' | 'liability' | 'revenue' | 'expense';
+  subType: 'cash' | 'bank' | 'clearing' | 'receivable' | 'payable' | 'revenue' | 'expense';
+  openingBalancePaise?: number | null;
+  isSystem?: boolean | null;
+  isActive?: boolean | null;
+  notes?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "financial-agreements".
+ */
+export interface FinancialAgreement {
+  id: number;
+  allocation: number | TeacherAllocation;
+  student?: (number | null) | Student;
+  teacher?: (number | null) | TeacherProfile;
+  parentMonthlyFeePaise: number;
+  teacherMonthlyPayoutPaise: number;
+  wellfindCommissionPaise: number;
+  commissionPercent: number;
+  collectionMode: 'platform' | 'direct_to_teacher' | 'hybrid';
+  effectiveFrom: string;
+  effectiveTo?: string | null;
+  isActive?: boolean | null;
+  overrideApproved?: boolean | null;
+  overrideReason?: string | null;
+  overrideBy?: (number | null) | User;
+  createdBy?: (number | null) | User;
+  notes?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "monthly-commission-records".
+ */
+export interface MonthlyCommissionRecord {
+  id: number;
+  idempotencyKey: string;
+  allocation: number | TeacherAllocation;
+  agreement?: (number | null) | FinancialAgreement;
+  student?: (number | null) | Student;
+  teacher?: (number | null) | TeacherProfile;
+  periodMonth: string;
+  activeDays: number;
+  totalDaysInMonth: number;
+  prorationFactor: number;
+  parentFeePaise: number;
+  teacherPayablePaise: number;
+  commissionPaise: number;
+  commissionPercent: number;
+  collectionMode: 'platform' | 'direct_to_teacher' | 'hybrid';
+  tuitionCollectionStatus: 'pending' | 'partial' | 'collected' | 'direct_to_teacher' | 'waived' | 'cancelled';
+  collectedAmountPaise?: number | null;
+  commissionStatus: 'accrued' | 'collected' | 'receivable' | 'waived' | 'reversed';
+  payoutStatus: 'pending' | 'approved' | 'processing' | 'paid' | 'failed' | 'cancelled';
+  paidAmountPaise?: number | null;
+  payoutReference?: string | null;
+  notes?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "business-expenses".
+ */
+export interface BusinessExpense {
+  id: number;
+  title: string;
+  category: string;
+  subcategory: string;
+  description?: string | null;
+  amountPaise: number;
+  paymentDate?: string | null;
+  dueDate?: string | null;
+  paymentMethod: 'upi' | 'bank_transfer' | 'card' | 'cash' | 'razorpay' | 'other';
+  vendor?: string | null;
+  invoiceNumber?: string | null;
+  receiptFile?: (number | null) | UserFile;
+  receiptUrl?: string | null;
+  isRecurring?: boolean | null;
+  recurrenceFrequency: 'one_time' | 'monthly' | 'quarterly' | 'annual';
+  nextDueDate?: string | null;
+  parentSchedule?: (number | null) | BusinessExpense;
+  occurrenceKey?: string | null;
+  paymentStatus: 'pending' | 'approved' | 'paid' | 'overdue' | 'cancelled';
+  createdBy?: (number | null) | User;
+  approvedBy?: (number | null) | User;
+  approvedAt?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "financial-transactions".
+ */
+export interface FinancialTransaction {
+  id: number;
+  transactionCode: string;
+  idempotencyKey: string;
+  transactionDate: string;
+  transactionType:
+    | 'tuition_collection'
+    | 'teacher_commission'
+    | 'physical_assessment_collection'
+    | 'online_assessment_collection'
+    | 'teacher_registration_fee'
+    | 'course_revenue'
+    | 'advertising_revenue'
+    | 'other_income'
+    | 'teacher_payout'
+    | 'tester_payout'
+    | 'marketing_expense'
+    | 'server_expense'
+    | 'application_expense'
+    | 'operational_expense'
+    | 'other_expense'
+    | 'refund'
+    | 'reversal'
+    | 'payment_failure'
+    | 'receivable'
+    | 'payable'
+    | 'adjustment';
+  financialCategory:
+    'revenue' | 'direct_cost' | 'operating_expense' | 'asset_movement' | 'liability_movement' | 'adjustment';
+  sourceModule:
+    'allocations' | 'payouts' | 'assessments' | 'registration' | 'expenses' | 'manual' | 'courses' | 'advertising';
+  collectionMode: 'platform' | 'direct_to_teacher' | 'hybrid';
+  debitAccount?: (number | null) | FinancialAccount;
+  creditAccount?: (number | null) | FinancialAccount;
+  grossAmountPaise: number;
+  directCostPaise?: number | null;
+  netAmountPaise: number;
+  currency?: string | null;
+  paymentMethod?: string | null;
+  paymentStatus: 'pending' | 'settled' | 'failed' | 'refunded' | 'reversed' | 'cancelled';
+  isTestMode?: boolean | null;
+  referenceId?: string | null;
+  description?: string | null;
+  student?: (number | null) | Student;
+  teacher?: (number | null) | TeacherProfile;
+  allocation?: (number | null) | TeacherAllocation;
+  enquiryTest?: (number | null) | EnquiryTest;
+  studentTestPayment?: (number | null) | StudentTestPayment;
+  payment?: (number | null) | Payment;
+  teacherPayout?: (number | null) | TeacherPayout;
+  expense?: (number | null) | BusinessExpense;
+  commissionRecord?: (number | null) | MonthlyCommissionRecord;
+  reversalOf?: (number | null) | FinancialTransaction;
+  rateSnapshot?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  createdBy?: (number | null) | User;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "financial-scenarios".
+ */
+export interface FinancialScenario {
+  id: number;
+  name: string;
+  description?: string | null;
+  forecastMonths: number;
+  assumptions:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  projections:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  createdBy?: (number | null) | User;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "financial-audit-logs".
+ */
+export interface FinancialAuditLog {
+  id: number;
+  action: string;
+  entityType: string;
+  entityId?: string | null;
+  actor?: (number | null) | User;
+  reason?: string | null;
+  before?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  after?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  occurredAt: string;
   updatedAt: string;
   createdAt: string;
 }
@@ -1526,6 +1809,34 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'payments';
         value: number | Payment;
+      } | null)
+    | ({
+        relationTo: 'financial-accounts';
+        value: number | FinancialAccount;
+      } | null)
+    | ({
+        relationTo: 'financial-agreements';
+        value: number | FinancialAgreement;
+      } | null)
+    | ({
+        relationTo: 'monthly-commission-records';
+        value: number | MonthlyCommissionRecord;
+      } | null)
+    | ({
+        relationTo: 'business-expenses';
+        value: number | BusinessExpense;
+      } | null)
+    | ({
+        relationTo: 'financial-transactions';
+        value: number | FinancialTransaction;
+      } | null)
+    | ({
+        relationTo: 'financial-scenarios';
+        value: number | FinancialScenario;
+      } | null)
+    | ({
+        relationTo: 'financial-audit-logs';
+        value: number | FinancialAuditLog;
       } | null);
   globalSlug?: string | null;
   user: {
@@ -1874,7 +2185,16 @@ export interface EnquiryTestsSelect<T extends boolean = true> {
         note?: T;
         paymentToken?: T;
         razorpayOrderId?: T;
+        refundedAt?: T;
+        refundReason?: T;
       };
+  testerSharePercent?: T;
+  testerPayoutPaise?: T;
+  wellfindSharePaise?: T;
+  testerPayoutStatus?: T;
+  testerPayoutPaidAt?: T;
+  testerPayoutReference?: T;
+  rateSnapshot?: T;
   tester?: T;
   scheduledAt?: T;
   venue?: T;
@@ -1963,6 +2283,11 @@ export interface TeacherPayoutsSelect<T extends boolean = true> {
   utr?: T;
   razorpayPayoutId?: T;
   payoutDetails?: T;
+  status?: T;
+  isPartial?: T;
+  approvedBy?: T;
+  approvedAt?: T;
+  reversalTransactionId?: T;
   note?: T;
   recordedBy?: T;
   updatedAt?: T;
@@ -2234,6 +2559,13 @@ export interface TeacherAllocationsSelect<T extends boolean = true> {
   commissionPercent?: T;
   commissionAmount?: T;
   teacherPayout?: T;
+  collectionMode?: T;
+  effectiveStartDate?: T;
+  effectiveEndDate?: T;
+  pausedAt?: T;
+  replacedFromAllocation?: T;
+  commissionOverrideReason?: T;
+  commissionOverrideBy?: T;
   allocatedBy?: T;
   allocatedAt?: T;
   activeKey?: T;
@@ -2386,6 +2718,8 @@ export interface PaymentsSelect<T extends boolean = true> {
   payerPhone?: T;
   payerUser?: T;
   teacherEnquiry?: T;
+  enquiryTest?: T;
+  allocation?: T;
   description?: T;
   paidAt?: T;
   failureReason?: T;
@@ -2400,6 +2734,172 @@ export interface PaymentsSelect<T extends boolean = true> {
         note?: T;
         id?: T;
       };
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "financial-accounts_select".
+ */
+export interface FinancialAccountsSelect<T extends boolean = true> {
+  code?: T;
+  name?: T;
+  accountType?: T;
+  subType?: T;
+  openingBalancePaise?: T;
+  isSystem?: T;
+  isActive?: T;
+  notes?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "financial-agreements_select".
+ */
+export interface FinancialAgreementsSelect<T extends boolean = true> {
+  allocation?: T;
+  student?: T;
+  teacher?: T;
+  parentMonthlyFeePaise?: T;
+  teacherMonthlyPayoutPaise?: T;
+  wellfindCommissionPaise?: T;
+  commissionPercent?: T;
+  collectionMode?: T;
+  effectiveFrom?: T;
+  effectiveTo?: T;
+  isActive?: T;
+  overrideApproved?: T;
+  overrideReason?: T;
+  overrideBy?: T;
+  createdBy?: T;
+  notes?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "monthly-commission-records_select".
+ */
+export interface MonthlyCommissionRecordsSelect<T extends boolean = true> {
+  idempotencyKey?: T;
+  allocation?: T;
+  agreement?: T;
+  student?: T;
+  teacher?: T;
+  periodMonth?: T;
+  activeDays?: T;
+  totalDaysInMonth?: T;
+  prorationFactor?: T;
+  parentFeePaise?: T;
+  teacherPayablePaise?: T;
+  commissionPaise?: T;
+  commissionPercent?: T;
+  collectionMode?: T;
+  tuitionCollectionStatus?: T;
+  collectedAmountPaise?: T;
+  commissionStatus?: T;
+  payoutStatus?: T;
+  paidAmountPaise?: T;
+  payoutReference?: T;
+  notes?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "business-expenses_select".
+ */
+export interface BusinessExpensesSelect<T extends boolean = true> {
+  title?: T;
+  category?: T;
+  subcategory?: T;
+  description?: T;
+  amountPaise?: T;
+  paymentDate?: T;
+  dueDate?: T;
+  paymentMethod?: T;
+  vendor?: T;
+  invoiceNumber?: T;
+  receiptFile?: T;
+  receiptUrl?: T;
+  isRecurring?: T;
+  recurrenceFrequency?: T;
+  nextDueDate?: T;
+  parentSchedule?: T;
+  occurrenceKey?: T;
+  paymentStatus?: T;
+  createdBy?: T;
+  approvedBy?: T;
+  approvedAt?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "financial-transactions_select".
+ */
+export interface FinancialTransactionsSelect<T extends boolean = true> {
+  transactionCode?: T;
+  idempotencyKey?: T;
+  transactionDate?: T;
+  transactionType?: T;
+  financialCategory?: T;
+  sourceModule?: T;
+  collectionMode?: T;
+  debitAccount?: T;
+  creditAccount?: T;
+  grossAmountPaise?: T;
+  directCostPaise?: T;
+  netAmountPaise?: T;
+  currency?: T;
+  paymentMethod?: T;
+  paymentStatus?: T;
+  isTestMode?: T;
+  referenceId?: T;
+  description?: T;
+  student?: T;
+  teacher?: T;
+  allocation?: T;
+  enquiryTest?: T;
+  studentTestPayment?: T;
+  payment?: T;
+  teacherPayout?: T;
+  expense?: T;
+  commissionRecord?: T;
+  reversalOf?: T;
+  rateSnapshot?: T;
+  createdBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "financial-scenarios_select".
+ */
+export interface FinancialScenariosSelect<T extends boolean = true> {
+  name?: T;
+  description?: T;
+  forecastMonths?: T;
+  assumptions?: T;
+  projections?: T;
+  createdBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "financial-audit-logs_select".
+ */
+export interface FinancialAuditLogsSelect<T extends boolean = true> {
+  action?: T;
+  entityType?: T;
+  entityId?: T;
+  actor?: T;
+  reason?: T;
+  before?: T;
+  after?: T;
+  occurredAt?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -2462,11 +2962,98 @@ export interface TeacherEvaluationConfig {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "financial-settings".
+ */
+export interface FinancialSetting {
+  id: number;
+  minCommissionPercent: number;
+  maxCommissionPercent: number;
+  defaultCommissionPercent: number;
+  allowCommissionOverride?: boolean | null;
+  physicalAssessmentFee: number;
+  onlineAssessmentFee: number;
+  physicalTesterSharePercent: number;
+  onlineTesterSharePercent: number;
+  currency: string;
+  currencySymbol: string;
+  timezone: string;
+  financialYearStartMonth: number;
+  defaultReportingPeriod:
+    'today' | 'yesterday' | 'last_7_days' | 'last_30_days' | 'this_month' | 'last_month' | 'this_quarter' | 'this_year';
+  paymentCollectionMode: 'platform' | 'direct_to_teacher' | 'hybrid';
+  revenueRecognitionPolicy: 'accrual_on_active' | 'cash_on_collection';
+  prorationPolicy: 'calendar_days' | 'exact_30_days' | 'no_proration';
+  payoutConfig?: {
+    defaultPayoutMethod?: ('upi' | 'bank_transfer' | 'razorpay') | null;
+    payoutDayOfMonth?: number | null;
+    autoGenerateMonthlyRecords?: boolean | null;
+  };
+  customExpenseCategories?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  futureRevenueSources?: {
+    onlineCoursesEnabled?: boolean | null;
+    educationalContentEnabled?: boolean | null;
+    googleAdsenseEnabled?: boolean | null;
+    futureAcademicServicesEnabled?: boolean | null;
+  };
+  updatedAt?: string | null;
+  createdAt?: string | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "teacher-evaluation-config_select".
  */
 export interface TeacherEvaluationConfigSelect<T extends boolean = true> {
   writtenTestWeight?: T;
   interviewWeight?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  globalType?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "financial-settings_select".
+ */
+export interface FinancialSettingsSelect<T extends boolean = true> {
+  minCommissionPercent?: T;
+  maxCommissionPercent?: T;
+  defaultCommissionPercent?: T;
+  allowCommissionOverride?: T;
+  physicalAssessmentFee?: T;
+  onlineAssessmentFee?: T;
+  physicalTesterSharePercent?: T;
+  onlineTesterSharePercent?: T;
+  currency?: T;
+  currencySymbol?: T;
+  timezone?: T;
+  financialYearStartMonth?: T;
+  defaultReportingPeriod?: T;
+  paymentCollectionMode?: T;
+  revenueRecognitionPolicy?: T;
+  prorationPolicy?: T;
+  payoutConfig?:
+    | T
+    | {
+        defaultPayoutMethod?: T;
+        payoutDayOfMonth?: T;
+        autoGenerateMonthlyRecords?: T;
+      };
+  customExpenseCategories?: T;
+  futureRevenueSources?:
+    | T
+    | {
+        onlineCoursesEnabled?: T;
+        educationalContentEnabled?: T;
+        googleAdsenseEnabled?: T;
+        futureAcademicServicesEnabled?: T;
+      };
   updatedAt?: T;
   createdAt?: T;
   globalType?: T;

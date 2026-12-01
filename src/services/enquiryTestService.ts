@@ -6,6 +6,9 @@ import { capturePayment, createOrder, fetchPayment, getRazorpayConfig, verifyChe
 import { testModes, testPaymentStatuses, testStatuses, type TestMode, type TestStatus } from '@/collections/EnquiryTests'
 import { extractRelationId, extractSubjectNames, parsePaginationParams, parsePositiveIntId } from '@/lib/studentValidation'
 import { ServiceError } from '@/services/studentService'
+import { snapshotAssessmentTerms } from '@/services/finance/assessmentFinanceService'
+import { postLedgerEntry } from '@/services/finance/ledgerService'
+import { toPaise } from '@/services/finance/money'
 
 export function getTestFees(): Record<TestMode, number> {
   const n = (v: string | undefined, d: number) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d)
@@ -211,12 +214,18 @@ export async function createTest(payload: Payload, body: Record<string, unknown>
   })
   if (existing.docs.length > 0) throw new ServiceError('This student already has an active test.', 409)
 
+  const snapshot = await snapshotAssessmentTerms(payload, mode as TestMode)
   const created = await (payload as any).create({
     collection: 'enquiry-tests',
     data: {
       studentEnquiry: enquiryId,
       mode,
-      fee: getTestFees()[mode as TestMode],
+      fee: snapshot.fee,
+      testerSharePercent: snapshot.testerSharePercent,
+      testerPayoutPaise: snapshot.testerPayoutPaise,
+      wellfindSharePaise: snapshot.wellfindSharePaise,
+      testerPayoutStatus: 'pending',
+      rateSnapshot: snapshot.rateSnapshot,
       status: 'requested',
       payment: { status: 'pending' },
       history: [note('requested', admin, `${mode} test requested`)],
@@ -650,7 +659,31 @@ async function markTestPaidInternal(payload: Payload, doc: Record<string, any>, 
     },
     overrideAccess: true,
   })
-  return load(payload, doc.id)
+  const fresh = await load(payload, doc.id)
+  const isPhys = fresh.mode === 'physical'
+  const feePaise = toPaise(fresh.fee)
+  const testerPaise = typeof fresh.testerPayoutPaise === 'number'
+    ? fresh.testerPayoutPaise
+    : Math.round((feePaise * (isPhys ? 50 : 20)) / 100)
+  await postLedgerEntry(payload, {
+    idempotencyKey: `SYNC:ENQTEST:${fresh.id}`,
+    transactionDate: now,
+    transactionType: isPhys ? 'physical_assessment_collection' : 'online_assessment_collection',
+    financialCategory: 'revenue',
+    sourceModule: 'assessments',
+    collectionMode: 'platform',
+    debitAccountCode: 'RAZORPAY_CLEARING',
+    creditAccountCode: 'REV_ASSESSMENT',
+    grossAmountPaise: feePaise,
+    directCostPaise: testerPaise,
+    netAmountPaise: feePaise - testerPaise,
+    paymentMethod: 'razorpay',
+    paymentStatus: 'settled',
+    referenceId: paymentId,
+    description: `${isPhys ? 'Physical' : 'Online'} Assessment (#${fresh.id})`,
+    enquiryTestId: fresh.id,
+  }).catch(() => undefined)
+  return fresh
 }
 
 export async function verifyPublicTestPayment(payload: Payload, token: string, body: Record<string, unknown>) {

@@ -5,12 +5,15 @@ import {
   allocationStatuses,
   buildActiveKey,
   computeAllocationTerms,
+  computeAllocationTermsFromPayout,
   isActiveAllocationStatus,
   isValidAllocationStatus,
   TEACHER_SETTABLE_STATUSES,
   VALID_ALLOCATION_TRANSITIONS,
   type AllocationStatus,
 } from '@/lib/teacherAllocation'
+import { syncAgreementForAllocation, validateCommissionPolicy } from '@/services/finance/commissionEngine'
+import { toPaise } from '@/services/finance/money'
 import { classMatches, subjectMatches } from '@/lib/teacherMatching'
 import {
   extractRelationId,
@@ -40,9 +43,10 @@ async function runInTransaction<T>(
   }
 }
 
-export function serializeAllocation(doc: Record<string, any>) {
+export function serializeAllocation(doc: Record<string, any>, opts: { hideCommission?: boolean } = {}) {
   const student = doc.student && typeof doc.student === 'object' ? doc.student : null
   const teacher = doc.teacher && typeof doc.teacher === 'object' ? doc.teacher : null
+  const hide = Boolean(opts.hideCommission)
   return {
     id: doc.id,
     studentId: extractRelationId(doc.student),
@@ -55,7 +59,7 @@ export function serializeAllocation(doc: Record<string, any>) {
           studentClass: student.studentClass,
           locality: student.locality,
           preferredTiming: student.preferredTiming,
-          budgetRange: student.budgetRange ?? null,
+          budgetRange: hide ? null : (student.budgetRange ?? null),
           subjects: extractSubjectNames(student.subjects),
         }
       : null,
@@ -65,10 +69,11 @@ export function serializeAllocation(doc: Record<string, any>) {
     subject: doc.subject,
     status: doc.status,
     allocationNotes: doc.allocationNotes ?? null,
-    monthlyFee: doc.monthlyFee ?? null,
-    commissionPercent: doc.commissionPercent ?? null,
-    commissionAmount: doc.commissionAmount ?? null,
+    monthlyFee: hide ? null : (doc.monthlyFee ?? null),
+    commissionPercent: hide ? null : (doc.commissionPercent ?? null),
+    commissionAmount: hide ? null : (doc.commissionAmount ?? null),
     teacherPayout: doc.teacherPayout ?? null,
+    collectionMode: hide ? null : (doc.collectionMode ?? 'hybrid'),
     allocatedBy: extractRelationId(doc.allocatedBy),
     allocatedAt: doc.allocatedAt,
     statusHistory: Array.isArray(doc.statusHistory)
@@ -122,21 +127,13 @@ function parseTerms(body: Record<string, unknown>, existing?: Record<string, any
     throw badRequest('commissionPercent', 'commissionPercent must be a number between 0 and 100.')
   }
 
-  const round2 = (n: number) => Math.round(n * 100) / 100
   if (
     typeof body.teacherPayout === 'number' &&
     Number.isFinite(body.teacherPayout) &&
     body.teacherPayout >= 0 &&
     body.teacherPayout <= fee
   ) {
-    const teacherPayout = round2(body.teacherPayout)
-    const commissionAmount = round2(fee - teacherPayout)
-    return {
-      monthlyFee: round2(fee),
-      commissionPercent: round2(pct),
-      commissionAmount,
-      teacherPayout,
-    }
+    return computeAllocationTermsFromPayout(fee, body.teacherPayout)
   }
 
   return computeAllocationTerms(fee, pct)
@@ -196,6 +193,13 @@ export async function createAllocation(
   if (subject.length > 100) throw badRequest('subject', 'subject must be at most 100 characters.')
   const allocationNotes = optionalNotes(body.allocationNotes)
   const terms = parseTerms(body)
+  if (terms) {
+    await validateCommissionPolicy(payload, toPaise(terms.monthlyFee), toPaise(terms.teacherPayout), {
+      overrideApproved: Boolean(body.overrideCommission),
+      overrideReason: typeof body.overrideReason === 'string' ? body.overrideReason : undefined,
+      isSuperAdmin: admin.role === 'super_admin',
+    })
+  }
 
   try {
     const created = await runInTransaction(payload, admin, async (txReq) => {
@@ -309,6 +313,17 @@ export async function createAllocation(
       }
       return serializeAllocation(created)
     })
+    if (terms) {
+      await syncAgreementForAllocation(
+        payload,
+        created,
+        admin,
+        {
+          overrideApproved: Boolean(body.overrideCommission),
+          overrideReason: typeof body.overrideReason === 'string' ? body.overrideReason : undefined,
+        },
+      ).catch(() => undefined)
+    }
     // Tell the teacher about the new student (after commit; never blocks the allocation).
     const { notifyTeacherAllocated } = await import('@/services/mailNotifications')
     await notifyTeacherAllocated(payload, created.id)
@@ -364,8 +379,9 @@ export async function listAllocations(
     depth: 1,
     overrideAccess: true,
   })
+  const hideCommission = scope.teacherProfileId !== undefined
   return {
-    docs: (result.docs as Record<string, any>[]).map(serializeAllocation),
+    docs: (result.docs as Record<string, any>[]).map((d) => serializeAllocation(d, { hideCommission })),
     totalDocs: Number(result.totalDocs ?? 0),
     totalPages: Number(result.totalPages ?? 1),
     page: Number(result.page ?? page),
@@ -401,25 +417,25 @@ async function loadAllocationForUser(
   return { doc, isAdmin: false }
 }
 
-/** `FR-F2` — Single allocation: admins see all; teachers only their own. */
+/** `FR-F2` — Single allocation: admins see all; teachers only their own (commission stripped). */
 export async function getAllocation(payload: Payload, id: number, user: AuthUserRecord) {
-  const { doc } = await loadAllocationForUser(payload, id, user)
-  return serializeAllocation(doc)
+  const { doc, isAdmin } = await loadAllocationForUser(payload, id, user)
+  return serializeAllocation(doc, { hideCommission: !isAdmin })
 }
 
-/** `FR-F2` — Updates permitted fields (admin only): `allocationNotes`, `monthlyFee`, `commissionPercent`. */
-export async function updateAllocation(payload: Payload, id: number, body: Record<string, unknown>) {
-  const allowed = new Set(['allocationNotes', 'monthlyFee', 'commissionPercent'])
+/** `FR-F2` — Updates permitted fields (admin only): `allocationNotes`, `monthlyFee`, `commissionPercent`, `teacherPayout`. */
+export async function updateAllocation(payload: Payload, id: number, body: Record<string, unknown>, admin?: AuthUserRecord) {
+  const allowed = new Set(['allocationNotes', 'monthlyFee', 'commissionPercent', 'teacherPayout', 'commissionAmount', 'overrideCommission', 'overrideReason', 'collectionMode'])
   const unknown = Object.keys(body).filter((k) => !allowed.has(k))
   if (unknown.length > 0) {
     throw badRequest(
       unknown[0]!,
-      `Field "${unknown[0]}" cannot be updated. Only allocationNotes, monthlyFee and commissionPercent are permitted.`,
+      `Field "${unknown[0]}" cannot be updated. Only allocationNotes, monthlyFee, commissionPercent and teacherPayout are permitted.`,
     )
   }
   const notes = optionalNotes(body.allocationNotes)
-  if (notes === undefined && body.monthlyFee === undefined && body.commissionPercent === undefined) {
-    throw badRequest('allocationNotes', 'Provide allocationNotes, monthlyFee or commissionPercent.')
+  if (notes === undefined && body.monthlyFee === undefined && body.commissionPercent === undefined && body.teacherPayout === undefined && body.collectionMode === undefined) {
+    throw badRequest('allocationNotes', 'Provide allocationNotes, monthlyFee, commissionPercent, or teacherPayout.')
   }
   const existing = await (payload as any).findByID({
     collection: 'teacher-allocations',
@@ -434,16 +450,31 @@ export async function updateAllocation(payload: Payload, id: number, body: Recor
     ])
   }
   const terms = parseTerms(body, existing)
+  if (terms) {
+    await validateCommissionPolicy(payload, toPaise(terms.monthlyFee), toPaise(terms.teacherPayout), {
+      overrideApproved: Boolean(body.overrideCommission),
+      overrideReason: typeof body.overrideReason === 'string' ? body.overrideReason : undefined,
+      isSuperAdmin: admin?.role === 'super_admin',
+    })
+  }
   const updated = await (payload as any).update({
     collection: 'teacher-allocations',
     id,
     data: {
       ...(notes !== undefined ? { allocationNotes: notes } : {}),
       ...(terms ?? {}),
+      ...(body.collectionMode ? { collectionMode: body.collectionMode } : {}),
     },
     depth: 1,
     overrideAccess: true,
   })
+  if (terms) {
+    await syncAgreementForAllocation(payload, updated, admin ?? null, {
+      overrideApproved: Boolean(body.overrideCommission),
+      overrideReason: typeof body.overrideReason === 'string' ? body.overrideReason : undefined,
+      collectionMode: typeof body.collectionMode === 'string' ? (body.collectionMode as any) : undefined,
+    }).catch(() => undefined)
+  }
   return serializeAllocation(updated)
 }
 

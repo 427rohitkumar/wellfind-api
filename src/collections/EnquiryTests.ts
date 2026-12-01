@@ -8,7 +8,7 @@ export type TestMode = (typeof testModes)[number]
 export const testStatuses = ['requested', 'scheduled', 'conducted', 'report_ready', 'cancelled'] as const
 export type TestStatus = (typeof testStatuses)[number]
 
-export const testPaymentStatuses = ['pending', 'paid', 'waived'] as const
+export const testPaymentStatuses = ['pending', 'paid', 'waived', 'failed', 'refunded'] as const
 export type TestPaymentStatus = (typeof testPaymentStatuses)[number]
 
 /**
@@ -46,8 +46,23 @@ export const EnquiryTests: CollectionConfig = {
         { name: 'note', type: 'text', maxLength: 300 },
         { name: 'paymentToken', type: 'text', maxLength: 64, unique: true, index: true },
         { name: 'razorpayOrderId', type: 'text', maxLength: 80, index: true },
+        { name: 'refundedAt', type: 'date' },
+        { name: 'refundReason', type: 'text', maxLength: 300 },
       ],
     },
+    { name: 'testerSharePercent', type: 'number', min: 0, max: 100 },
+    { name: 'testerPayoutPaise', type: 'number', min: 0 },
+    { name: 'wellfindSharePaise', type: 'number', min: 0 },
+    {
+      name: 'testerPayoutStatus',
+      type: 'select',
+      options: ['pending', 'approved', 'paid', 'cancelled'],
+      defaultValue: 'pending',
+      index: true,
+    },
+    { name: 'testerPayoutPaidAt', type: 'date' },
+    { name: 'testerPayoutReference', type: 'text', maxLength: 120 },
+    { name: 'rateSnapshot', type: 'json' },
     { name: 'tester', type: 'relationship', relationTo: 'users', admin: { description: 'Person who conducts a physical test.' } },
     { name: 'scheduledAt', type: 'date', index: true },
     { name: 'venue', type: 'text', maxLength: 500, admin: { description: 'Address for a physical test.' } },

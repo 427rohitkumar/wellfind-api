@@ -20,6 +20,7 @@ export const MODULES = [
   'allocation',
   'mail',
   'payments',
+  'business_finance',
   'analytics',
   'users',
   'courses',
@@ -37,6 +38,7 @@ export const MODULE_LABELS: Record<Module, string> = {
   allocation: 'Teacher allocation',
   mail: 'Mail',
   payments: 'Payments & payouts',
+  business_finance: 'Business Finance',
   analytics: 'Google Analytics',
   users: 'User management',
   courses: 'Course Management',
@@ -137,6 +139,7 @@ export function moduleForPath(pathname: string): Module | Module[] {
   const p = pathname.replace(/\/+$/, '')
   const starts = (prefix: string) => p === prefix || p.startsWith(`${prefix}/`)
   if (starts('/api/admin/analytics')) return 'analytics'
+  if (starts('/api/business-finance')) return 'business_finance'
   if (starts('/api/admin/payments')) return 'payments'
   if (starts('/api/admin/mail')) return 'mail'
   if (starts('/api/admin/enquiry-tests')) return 'tests'

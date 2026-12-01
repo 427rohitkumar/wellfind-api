@@ -5,6 +5,8 @@ import { getRazorpayConfig } from '@/lib/razorpay'
 import { extractRelationId } from '@/lib/studentValidation'
 import { ServiceError } from '@/services/studentService'
 import { findTeacherProfileForUser } from '@/services/teacherAllocationService'
+import { postLedgerEntry, postReversalEntry } from '@/services/finance/ledgerService'
+import { toPaise } from '@/services/finance/money'
 
 /**
  * Monthly teacher payouts. Every month an allocation was running creates one "due" row
@@ -269,10 +271,56 @@ export async function recordPayout(
       payoutDetails: body.payoutDetails || null,
       utr: text('utr', 120) || text('reference', 120),
       razorpayPayoutId: text('razorpayPayoutId', 120),
+      status: 'paid',
       ...(admin ? { recordedBy: admin.id } : {}),
     },
     overrideAccess: true,
   })
+  // Post immutable ledger entry and update MonthlyCommissionRecords if present
+  const amtPaise = toPaise(amount)
+  await postLedgerEntry(payload, {
+    idempotencyKey: `SYNC:PAYOUT:${created.id}`,
+    transactionDate: paidAt.toISOString(),
+    transactionType: 'teacher_payout',
+    financialCategory: 'direct_cost',
+    sourceModule: 'payouts',
+    collectionMode: 'platform',
+    debitAccountCode: 'PAYABLE_TEACHER',
+    creditAccountCode: 'BANK_MAIN',
+    grossAmountPaise: amtPaise,
+    directCostPaise: amtPaise,
+    netAmountPaise: -amtPaise,
+    paymentMethod: (body.paymentMethod as string) || 'upi',
+    paymentStatus: 'settled',
+    referenceId: text('utr', 120) || text('razorpayPayoutId', 120) || text('reference', 120) || `PO-${created.id}`,
+    description: `Teacher payout for ${month} (Allocation #${allocationId})`,
+    teacherId: extractRelationId(a.teacher) as number | null,
+    allocationId,
+    teacherPayoutId: created.id,
+    createdById: admin?.id ?? null,
+  }).catch(() => undefined)
+
+  const mcr = await (payload as any).find({
+    collection: 'monthly-commission-records',
+    where: { idempotencyKey: { equals: `MCR:${allocationId}:${month}` } },
+    limit: 1,
+    depth: 0,
+    overrideAccess: true,
+  }).catch(() => ({ docs: [] }))
+  if (mcr.docs[0]) {
+    const rec = mcr.docs[0]
+    await (payload as any).update({
+      collection: 'monthly-commission-records',
+      id: rec.id,
+      data: {
+        paidAmountPaise: amtPaise,
+        payoutStatus: amtPaise >= Number(rec.teacherPayablePaise || 0) ? 'paid' : 'processing',
+        payoutReference: text('utr', 120) || text('reference', 120) || undefined,
+      },
+      overrideAccess: true,
+    }).catch(() => undefined)
+  }
+
   const { pushPayoutPaid } = await import('@/services/pushEvents')
   pushPayoutPaid(payload, allocationId, amount, month)
   return { id: created.id, amount, month, paymentMethod: body.paymentMethod || 'upi' }
@@ -442,6 +490,17 @@ export async function initiateRazorpayPayout(payload: Payload, admin: AuthUserRe
 export async function undoPayout(payload: Payload, id: number) {
   const doc = await (payload as any).findByID({ collection: 'teacher-payouts', id, depth: 0, disableErrors: true, overrideAccess: true })
   if (!doc) throw new ServiceError('Payout not found.', 404)
+  // Post an immutable reversal entry in the ledger before removing the active payout lock row
+  const ledgerRes = await (payload as any).find({
+    collection: 'financial-transactions',
+    where: { teacherPayout: { equals: id } },
+    limit: 1,
+    depth: 0,
+    overrideAccess: true,
+  }).catch(() => ({ docs: [] }))
+  if (ledgerRes.docs[0]) {
+    await postReversalEntry(payload, ledgerRes.docs[0].id, null, `Payout #${id} undone`).catch(() => undefined)
+  }
   await (payload as any).delete({ collection: 'teacher-payouts', id, overrideAccess: true })
   return { id }
 }

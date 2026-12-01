@@ -40,6 +40,14 @@ import { TeacherAllocations } from './collections/TeacherAllocations'
 import { TeacherProfiles } from './collections/TeacherProfiles'
 import { EnquiryAuditLog } from './collections/EnquiryAuditLog'
 import { TeacherEvaluationConfig } from './globals/TeacherEvaluationConfig'
+import { FinancialSettings } from './globals/FinancialSettings'
+import { FinancialAccounts } from './collections/FinancialAccounts'
+import { FinancialAgreements } from './collections/FinancialAgreements'
+import { MonthlyCommissionRecords } from './collections/MonthlyCommissionRecords'
+import { BusinessExpenses } from './collections/BusinessExpenses'
+import { FinancialTransactions } from './collections/FinancialTransactions'
+import { FinancialScenarios } from './collections/FinancialScenarios'
+import { FinancialAuditLogs } from './collections/FinancialAuditLogs'
 
 // Load environment variables from .env so that config values such as
 // PAYLOAD_SECRET and DATABASE_URL are available regardless of import order
@@ -126,8 +134,15 @@ export default buildConfig({
     TeacherProfiles,
     EmailLogs,
     Payments,
+    FinancialAccounts,
+    FinancialAgreements,
+    MonthlyCommissionRecords,
+    BusinessExpenses,
+    FinancialTransactions,
+    FinancialScenarios,
+    FinancialAuditLogs,
   ],
-  globals: [TeacherEvaluationConfig],
+  globals: [TeacherEvaluationConfig, FinancialSettings],
   editor: lexicalEditor(),
   secret: process.env.PAYLOAD_SECRET || '',
   email: emailAdapter,
