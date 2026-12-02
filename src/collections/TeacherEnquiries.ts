@@ -471,7 +471,18 @@ export const TeacherEnquiries: CollectionConfig = {
         { name: 'deductedAmount', label: 'Deducted amount (INR)', type: 'number', defaultValue: 0, min: 0 },
         { name: 'deductedAt', label: 'Deducted at', type: 'date' },
         { name: 'deductedFromPayoutId', label: 'Deducted from payout ID', type: 'number' },
+        { name: 'isTestModePayment', label: 'Test-mode payment (collect on 1st payout)', type: 'checkbox', defaultValue: false },
       ],
+    },
+    {
+      name: 'isTestRecord',
+      label: 'Test / Demo Record',
+      type: 'checkbox',
+      defaultValue: false,
+      index: true,
+      admin: {
+        description: 'Tag this teacher enquiry as a test/demo record so it is excluded from real finance analytics and can be cleared easily.',
+      },
     },
     {
       name: 'teacherUser',
@@ -867,6 +878,7 @@ export async function syncApprovedTeacherProfile(
       teacherEnquiry: doc.id,
       ...(doc.teacherUser ? { user: typeof doc.teacherUser === 'object' ? doc.teacherUser.id : doc.teacherUser } : {}),
       approvalStatus: 'approved',
+      isTestRecord: Boolean(doc.isTestRecord),
       registrationFee: {
         status: doc.registrationFee?.status === 'paid' || doc.registrationFee?.status === 'waived'
           ? doc.registrationFee.status
@@ -883,6 +895,7 @@ export async function syncApprovedTeacherProfile(
         deductedAmount: typeof doc.registrationFee?.deductedAmount === 'number' ? doc.registrationFee.deductedAmount : 0,
         deductedAt: doc.registrationFee?.deductedAt || null,
         deductedFromPayoutId: doc.registrationFee?.deductedFromPayoutId || null,
+        isTestModePayment: Boolean(doc.registrationFee?.isTestModePayment),
       },
       kyc: {
         status: 'verified',

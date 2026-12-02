@@ -97,6 +97,7 @@ export async function GET(request: Request): Promise<Response> {
           expiresAt: fee.expiresAt ?? null,
           transactionRef: fee.transactionRef ?? null,
           recoveryMode: fee.recoveryMode ?? 'none',
+          isTestModePayment: Boolean(fee.isTestModePayment),
           deductedAmount: typeof fee.deductedAmount === 'number' ? fee.deductedAmount : 0,
           deductedAt: fee.deductedAt ?? null,
         },

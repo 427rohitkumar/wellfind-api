@@ -361,6 +361,7 @@ export async function convertStudentEnquiry(
 
   const studentData: Record<string, unknown> = {
     name: String(enquiry.name || '').trim(),
+    isTestRecord: Boolean(enquiry.isTestRecord),
     studentGender: enquiry.studentGender || undefined,
     preferredTeacherGender: enquiry.preferredTeacherGender || undefined,
     phoneNumber: normalizePhoneNumber(String(enquiry.phoneNumber || '')),
@@ -951,6 +952,15 @@ export async function updateStudentById(
       )
     }
     updateData.status = body.status
+  }
+
+  if (body.isTestRecord !== undefined) {
+    if (typeof body.isTestRecord !== 'boolean') {
+      throw new ServiceError('isTestRecord must be a boolean.', 400, [
+        { field: 'isTestRecord', message: 'isTestRecord must be a boolean.' },
+      ])
+    }
+    updateData.isTestRecord = body.isTestRecord
   }
 
   if (Object.keys(updateData).length === 0) {

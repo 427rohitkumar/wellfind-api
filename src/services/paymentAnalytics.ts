@@ -5,25 +5,33 @@ const DAY = 86_400_000
 
 /** Aggregates the payments ledger for the admin dashboard. Sized for thousands of rows. */
 export async function getPaymentStats(payload: Payload) {
-  const res = await (payload as any).find({
-    collection: 'payments',
-    limit: 5000,
-    pagination: false,
-    depth: 0,
-    overrideAccess: true,
-    select: {
-      category: true,
-      status: true,
-      amount: true,
-      paidAt: true,
-      createdAt: true,
-      gateway: true,
-      method: true,
-      mode: true,
-      collectionChannel: true,
-    },
-  })
-  const rows = res.docs as Record<string, any>[]
+  const { getTestRecordSets, isTestPayment } = await import('@/services/finance/testRecordFilter')
+  const [res, testSets] = await Promise.all([
+    (payload as any).find({
+      collection: 'payments',
+      limit: 5000,
+      pagination: false,
+      depth: 0,
+      overrideAccess: true,
+      select: {
+        category: true,
+        status: true,
+        amount: true,
+        paidAt: true,
+        createdAt: true,
+        gateway: true,
+        method: true,
+        mode: true,
+        collectionChannel: true,
+        teacherEnquiry: true,
+        teacherProfile: true,
+        student: true,
+        allocation: true,
+      },
+    }),
+    getTestRecordSets(payload),
+  ])
+  const rows = (res.docs as Record<string, any>[]).filter((r) => r.mode !== 'test' && !isTestPayment(r, testSets))
   const now = Date.now()
 
   const paid = rows.filter((r) => r.status === 'paid')
@@ -116,7 +124,8 @@ export async function getAllocationFinanceSummary(payload: Payload, rawMonth?: s
   const { extractRelationId } = await import('@/lib/studentValidation')
   const month = rawMonth && /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : currentMonthIST()
 
-  const [res, payRes] = await Promise.all([
+  const { getTestRecordSets } = await import('@/services/finance/testRecordFilter')
+  const [res, payRes, testSets] = await Promise.all([
     (payload as any).find({
       collection: 'teacher-allocations',
       where: { status: { in: ['assigned', 'accepted', 'active'] } },
@@ -137,6 +146,7 @@ export async function getAllocationFinanceSummary(payload: Payload, rawMonth?: s
       depth: 0,
       overrideAccess: true,
     }),
+    getTestRecordSets(payload),
   ])
 
   const paymentsByAlloc = new Map<number, Record<string, any>>()
@@ -151,7 +161,7 @@ export async function getAllocationFinanceSummary(payload: Payload, rawMonth?: s
   }
 
   const rows = (res.docs as Record<string, any>[])
-    .filter((a) => typeof a.student === 'object' && typeof a.teacher === 'object')
+    .filter((a) => typeof a.student === 'object' && typeof a.teacher === 'object' && !testSets.testAllocationIds.has(Number(a.id)))
     .map((a) => {
       const pay = paymentsByAlloc.get(Number(a.id))
       const paymentStatus = pay?.status === 'paid' ? 'paid' : pay?.paymentToken ? 'link_sent' : 'pending'

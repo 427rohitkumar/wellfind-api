@@ -172,6 +172,16 @@ export const Students: CollectionConfig = {
       maxLength: 500,
     },
     {
+      name: 'isTestRecord',
+      label: 'Test / Demo Record',
+      type: 'checkbox',
+      defaultValue: false,
+      index: true,
+      admin: {
+        description: 'Tag this student as a test/demo record so it is excluded from real finance analytics and can be cleared easily.',
+      },
+    },
+    {
       name: 'addressLandmark',
       label: 'Landmark',
       type: 'text',

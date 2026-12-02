@@ -219,7 +219,18 @@ export const TeacherProfiles: CollectionConfig = {
         { name: 'deductedAmount', label: 'Deducted Amount (INR)', type: 'number', defaultValue: 0, min: 0 },
         { name: 'deductedAt', label: 'Deducted At', type: 'date' },
         { name: 'deductedFromPayoutId', label: 'Deducted From Payout ID', type: 'number' },
+        { name: 'isTestModePayment', label: 'Test-Mode Payment (Collect on 1st Payout)', type: 'checkbox', defaultValue: false },
       ],
+    },
+    {
+      name: 'isTestRecord',
+      label: 'Test / Demo Record',
+      type: 'checkbox',
+      defaultValue: false,
+      index: true,
+      admin: {
+        description: 'Tag this teacher as a test/demo record so it is excluded from real finance analytics and can be cleared easily.',
+      },
     },
     {
       name: 'kyc',

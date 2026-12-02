@@ -61,16 +61,22 @@ async function paidFor(payload: Payload, allocationIds: number[]) {
 
 function computeRegFeeRecovery(regFee: Record<string, any> | null | undefined) {
   const status = String(regFee?.status || 'pending')
-  const recoveryMode = String(regFee?.recoveryMode || 'none')
+  const isTestModePayment = Boolean(regFee?.isTestModePayment)
   const amount = typeof regFee?.amount === 'number' ? regFee.amount : 1000
   const deductedAmount = typeof regFee?.deductedAmount === 'number' ? regFee.deductedAmount : 0
+  const recoveryMode =
+    isTestModePayment && deductedAmount === 0
+      ? 'deduct_from_first_payout'
+      : String(regFee?.recoveryMode || 'none')
   const remainingToDeduct =
-    status === 'waived' && recoveryMode === 'deduct_from_first_payout'
+    ((status === 'waived' && recoveryMode === 'deduct_from_first_payout') || isTestModePayment) &&
+    deductedAmount === 0
       ? Math.max(0, amount - deductedAmount)
       : 0
   return {
     status,
     recoveryMode,
+    isTestModePayment,
     amount,
     deductedAmount,
     remainingToDeduct,
@@ -364,6 +370,7 @@ export async function recordPayout(
             ...(settled
               ? {
                   status: 'paid',
+                  isTestModePayment: false,
                   paymentDate: paidIso.slice(0, 10),
                   expiresAt: expiresAtIso,
                   transactionRef: `DEDUCTED-PAYOUT-${created.id}`,
@@ -389,6 +396,7 @@ export async function recordPayout(
             ...(settled
               ? {
                   status: 'paid',
+                  isTestModePayment: false,
                   paymentMethod: 'other',
                   paymentDate: paidIso,
                   expiresAt: expiresAtIso,

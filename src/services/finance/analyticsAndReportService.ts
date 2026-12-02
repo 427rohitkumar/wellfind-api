@@ -7,6 +7,7 @@ import { serializeTransaction, syncExistingOperationalDataToLedger } from './led
 import { calcPctChange, toPaise, toRupees } from './money'
 import { getFinancialSettings, writeFinancialAuditLog } from './settingsService'
 import { generateMonthlyCommissionRecords } from './commissionEngine'
+import { getTestRecordSets, isTestPayment, isTestTransaction } from './testRecordFilter'
 
 function inWindow(iso: string | null | undefined, startIso: string, endIso: string): boolean {
   if (!iso) return false
@@ -179,7 +180,7 @@ export async function getOverviewDashboard(payload: Payload, sp: URLSearchParams
   await syncExistingOperationalDataToLedger(payload)
   await generateMonthlyCommissionRecords(payload, currentMonthIST()).catch(() => undefined)
 
-  const [txnsRes, expRes, commRes, allocRes, allAllocRes, regPayRes, studentsRes, teachersRes, testsRes, accountsRes] = await Promise.all([
+  const [txnsRes, expRes, commRes, allocRes, allAllocRes, regPayRes, studentsRes, teachersRes, testsRes, accountsRes, testSets] = await Promise.all([
     (payload as any).find({
       collection: 'financial-transactions',
       where: includeTest ? {} : { isTestMode: { equals: false } },
@@ -218,19 +219,40 @@ export async function getOverviewDashboard(payload: Payload, sp: URLSearchParams
       depth: 1,
       overrideAccess: true,
     }),
-    (payload as any).count({ collection: 'students', where: { status: { equals: 'active' } }, overrideAccess: true }),
-    (payload as any).count({ collection: 'teacher-profiles', where: { approvalStatus: { equals: 'approved' } }, overrideAccess: true }),
+    (payload as any).count({
+      collection: 'students',
+      where: includeTest
+        ? { status: { equals: 'active' } }
+        : { and: [{ status: { equals: 'active' } }, { isTestRecord: { not_equals: true } }] },
+      overrideAccess: true,
+    }),
+    (payload as any).count({
+      collection: 'teacher-profiles',
+      where: includeTest
+        ? { approvalStatus: { equals: 'approved' } }
+        : { and: [{ approvalStatus: { equals: 'approved' } }, { isTestRecord: { not_equals: true } }] },
+      overrideAccess: true,
+    }),
     (payload as any).find({ collection: 'enquiry-tests', limit: 2000, depth: 0, overrideAccess: true }),
     (payload as any).find({ collection: 'financial-accounts', limit: 50, depth: 0, overrideAccess: true }),
+    getTestRecordSets(payload),
   ])
 
-  const txns = txnsRes.docs as Record<string, any>[]
+  const txns = (txnsRes.docs as Record<string, any>[]).filter((t) => includeTest || !isTestTransaction(t, testSets))
   const expenses = expRes.docs as Record<string, any>[]
-  const commRecords = commRes.docs as Record<string, any>[]
-  const activeAllocs = allocRes.docs as Record<string, any>[]
-  const allConfirmedAllocs = allAllocRes.docs as Record<string, any>[]
-  const regPayments = regPayRes.docs as Record<string, any>[]
-  const tests = testsRes.docs as Record<string, any>[]
+  const commRecords = (commRes.docs as Record<string, any>[]).filter(
+    (c) => includeTest || !testSets.testAllocationIds.has(Number(extractRelationId(c.allocation) || 0)),
+  )
+  const activeAllocs = (allocRes.docs as Record<string, any>[]).filter(
+    (a) => includeTest || !testSets.testAllocationIds.has(Number(a.id)),
+  )
+  const allConfirmedAllocs = (allAllocRes.docs as Record<string, any>[]).filter(
+    (a) => includeTest || !testSets.testAllocationIds.has(Number(a.id)),
+  )
+  const regPayments = (regPayRes.docs as Record<string, any>[]).filter((p) => includeTest || !isTestPayment(p, testSets))
+  const tests = (testsRes.docs as Record<string, any>[]).filter(
+    (t) => includeTest || !testSets.testStudentEnquiryIds.has(Number(extractRelationId(t.studentEnquiry) || 0)),
+  )
   const accounts = accountsRes.docs as Record<string, any>[]
 
   // Only teachers who have received at least one confirmed/live student allocation
@@ -643,7 +665,10 @@ export async function generateFinancialReport(payload: Payload, sp: URLSearchPar
       depth: 1,
       overrideAccess: true,
     })
-    const serialized = (txnsRes.docs as Record<string, any>[]).map(serializeTransaction)
+    const testSets = await getTestRecordSets(payload)
+    const serialized = (txnsRes.docs as Record<string, any>[])
+      .filter((t) => !isTestTransaction(t, testSets))
+      .map(serializeTransaction)
     columns = [
       { key: 'transactionCode', label: 'Transaction ID' },
       { key: 'transactionDate', label: 'Date' },

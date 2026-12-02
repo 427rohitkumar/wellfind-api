@@ -304,6 +304,16 @@ export const StudentEnquiries: CollectionConfig = {
       },
     },
     {
+      name: 'isTestRecord',
+      label: 'Test / Demo Record',
+      type: 'checkbox',
+      defaultValue: false,
+      index: true,
+      admin: {
+        description: 'Tag this enquiry as a test/demo record so it is excluded from real finance analytics and can be cleared easily.',
+      },
+    },
+    {
       name: 'agreedToPolicy',
       label: 'Agreed to policy',
       type: 'checkbox',

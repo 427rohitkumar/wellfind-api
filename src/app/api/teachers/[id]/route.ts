@@ -73,6 +73,41 @@ export async function PATCH(
       data: body,
     })
 
+    // Keep linked teacher-enquiry registrationFee / isTestRecord in sync when updated from TeacherDetail
+    const enqId =
+      typeof updated.teacherEnquiry === 'object' && updated.teacherEnquiry !== null
+        ? (updated.teacherEnquiry as { id?: number | string }).id
+        : updated.teacherEnquiry
+    if (enqId && (body.registrationFee || body.isTestRecord !== undefined)) {
+      const enq = await payload.findByID({
+        collection: 'teacher-enquiries',
+        id: enqId,
+        depth: 0,
+        disableErrors: true,
+        overrideAccess: true,
+      })
+      if (enq) {
+        const prevFee = ((enq as unknown as Record<string, unknown>).registrationFee ?? {}) as Record<string, unknown>
+        await payload.update({
+          collection: 'teacher-enquiries',
+          id: enqId,
+          data: {
+            ...(body.isTestRecord !== undefined ? { isTestRecord: Boolean(body.isTestRecord) } : {}),
+            ...(body.registrationFee
+              ? {
+                  registrationFee: {
+                    ...prevFee,
+                    isTestModePayment: Boolean(body.registrationFee.isTestModePayment),
+                    ...(body.registrationFee.recoveryMode ? { recoveryMode: body.registrationFee.recoveryMode } : {}),
+                  },
+                }
+              : {}),
+          } as Record<string, unknown>,
+          overrideAccess: true,
+        }).catch(() => undefined)
+      }
+    }
+
     return Response.json(updated)
   } catch (err: unknown) {
     return Response.json(

@@ -5,6 +5,7 @@ import { ServiceError } from '@/services/studentService'
 import { postLedgerEntry, postReversalEntry } from './ledgerService'
 import { percentOfPaise, toPaise, toRupees } from './money'
 import { getFinancialSettings, writeFinancialAuditLog } from './settingsService'
+import { getTestRecordSets } from './testRecordFilter'
 
 export async function snapshotAssessmentTerms(payload: Payload, mode: 'physical' | 'digital') {
   const settings = await getFinancialSettings(payload)
@@ -65,11 +66,13 @@ export async function getAssessmentRevenueSummary(payload: Payload, sp: URLSearc
     paidTesterPayoutPaise: 0,
   })
 
+  const testSets = await getTestRecordSets(payload)
   const physical = buildBucket()
   const online = buildBucket()
   const rows: Record<string, any>[] = []
 
   for (const t of allRes.docs as Record<string, any>[]) {
+    if (testSets.testStudentEnquiryIds.has(Number(extractRelationId(t.studentEnquiry) || 0))) continue
     const isPhys = t.mode === 'physical'
     const bucket = isPhys ? physical : online
     const payStatus = t.payment?.status ?? 'pending'
