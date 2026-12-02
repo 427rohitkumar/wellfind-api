@@ -78,17 +78,18 @@ export async function POST(request: Request): Promise<Response> {
     )
   }
 
-  let body: { email?: string; password?: string }
+  let body: { email?: string; identifier?: string; phone?: string; password?: string; rememberMe?: boolean }
   try {
     body = await request.json()
   } catch {
     return Response.json({ error: 'Invalid request body.' }, { status: 400 })
   }
 
-  const { email, password } = body
+  const rawIdentifier = String(body.email ?? body.identifier ?? body.phone ?? '').trim()
+  const { password } = body
 
-  if (!email || typeof email !== 'string') {
-    return Response.json({ error: 'Email is required.' }, { status: 400 })
+  if (!rawIdentifier) {
+    return Response.json({ error: 'Email or phone number is required.' }, { status: 400 })
   }
   if (!password || typeof password !== 'string') {
     return Response.json({ error: 'Password is required.' }, { status: 400 })
@@ -97,10 +98,61 @@ export async function POST(request: Request): Promise<Response> {
   try {
     const payload = await getPayload({ config })
 
+    let loginEmail = rawIdentifier.toLowerCase()
+    if (!rawIdentifier.includes('@')) {
+      const digits = rawIdentifier.replace(/\D/g, '')
+      if (digits.length < 7 || digits.length > 15) {
+        return Response.json({ error: 'Invalid email/phone or password.' }, { status: 401 })
+      }
+      const tail10 = digits.length >= 10 ? digits.slice(-10) : digits
+      const normalized = rawIdentifier.replace(/[\s()-]/g, '')
+
+      // 1. Direct lookup in users.phone
+      let matchedUser: any = null
+      const userRes = await (payload as any).find({
+        collection: 'users',
+        where: {
+          or: [
+            { phone: { equals: normalized } },
+            ...(tail10.length === 10 ? [{ phone: { like: tail10 } }] : []),
+          ],
+        },
+        limit: 2,
+        depth: 0,
+        overrideAccess: true,
+      })
+      if (userRes.docs.length === 1) {
+        matchedUser = userRes.docs[0]
+      } else if (userRes.docs.length === 0) {
+        // 2. Fallback for older teacher accounts linked via teacher-enquiries.mobileNumber
+        const enqRes = await (payload as any).find({
+          collection: 'teacher-enquiries',
+          where: {
+            or: [
+              { mobileNumber: { equals: normalized } },
+              ...(tail10.length === 10 ? [{ mobileNumber: { like: tail10 } }] : []),
+            ],
+          },
+          limit: 2,
+          depth: 1,
+          overrideAccess: true,
+        })
+        if (enqRes.docs.length === 1 && enqRes.docs[0]?.teacherUser) {
+          const tu = enqRes.docs[0].teacherUser
+          matchedUser = typeof tu === 'object' ? tu : await (payload as any).findByID({ collection: 'users', id: tu, depth: 0, overrideAccess: true })
+        }
+      }
+
+      if (!matchedUser?.email) {
+        return Response.json({ error: 'Invalid email/phone or password.' }, { status: 401 })
+      }
+      loginEmail = String(matchedUser.email).toLowerCase()
+    }
+
     const result: any = await withDbRetry(() =>
       payload.login({
         collection: 'users',
-        data: { email, password },
+        data: { email: loginEmail, password },
       }),
     )
 
@@ -122,6 +174,8 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({
       message: 'Login successful.',
       token: result.token,
+      exp: result.exp ?? null,
+      rememberMe: Boolean(body.rememberMe),
       user: {
         id: user.id,
         email: user.email,

@@ -19,7 +19,7 @@ export interface FinancialSettingsData {
   defaultReportingPeriod: string
   paymentCollectionMode: 'platform' | 'direct_to_teacher' | 'hybrid'
   revenueRecognitionPolicy: 'accrual_on_active' | 'cash_on_collection'
-  prorationPolicy: 'calendar_days' | 'exact_30_days' | 'no_proration'
+  prorationPolicy: 'anniversary_date' | 'calendar_days' | 'exact_30_days' | 'calendar_full_carryforward' | 'no_proration'
   payoutConfig: {
     defaultPayoutMethod: 'upi' | 'bank_transfer' | 'razorpay'
     payoutDayOfMonth: number
@@ -50,7 +50,7 @@ export const DEFAULT_FINANCIAL_SETTINGS: FinancialSettingsData = {
   defaultReportingPeriod: 'this_month',
   paymentCollectionMode: 'hybrid',
   revenueRecognitionPolicy: 'accrual_on_active',
-  prorationPolicy: 'calendar_days',
+  prorationPolicy: 'anniversary_date',
   payoutConfig: {
     defaultPayoutMethod: 'upi',
     payoutDayOfMonth: 5,

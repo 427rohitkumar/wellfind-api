@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { calcCommissionFromFeeAndPayout, calcSplitFromFeeAndPercent, percentOfPaise, toPaise, toRupees } from '@/services/finance/money'
-import { calcProrationForMonth, resolvePeriodRange } from '@/services/finance/dates'
+import { calcProrationForMonth, computeAnniversaryCycle, resolvePeriodRange } from '@/services/finance/dates'
 import { computeProjection } from '@/services/finance/forecastService'
 import { canAccessRequest, canRead, canWrite } from '@/lib/permissions'
 import { serializeAllocation } from '@/services/teacherAllocationService'
@@ -49,6 +49,20 @@ describe('Business Finance — Proration & IST Date Ranges', () => {
     const ended = calcProrationForMonth('2026-10-01T00:00:00+05:30', '2026-11-10T18:00:00+05:30', '2026-11', 'calendar_days')
     expect(ended.activeDays).toBe(10)
     expect(Math.round(ended.prorationFactor * 30)).toBe(10)
+  })
+
+  it('supports anniversary_date (2 Dec -> 2 Jan full month) and calendar_full_carryforward', () => {
+    const anniv = calcProrationForMonth('2026-12-02T00:00:00+05:30', null, '2026-12', 'anniversary_date')
+    expect(anniv.prorationFactor).toBe(1)
+
+    const cycle = computeAnniversaryCycle('2026-12-02T00:00:00+05:30', '2026-12')
+    expect(cycle).toEqual({ billingDay: 2, cycleStartDate: '2026-12-02', nextDueDate: '2027-01-02' })
+
+    // Joined Nov 16 (15 unused days in 30-day Nov) -> Nov full (1.0), Dec credits 15/30 = 0.5
+    const m1 = calcProrationForMonth('2026-11-16T00:00:00+05:30', null, '2026-11', 'calendar_full_carryforward')
+    const m2 = calcProrationForMonth('2026-11-16T00:00:00+05:30', null, '2026-12', 'calendar_full_carryforward')
+    expect(m1.prorationFactor).toBe(1)
+    expect(m2.prorationFactor).toBe(0.5)
   })
 
   it('resolves period ranges and non-overlapping previous comparison window', () => {

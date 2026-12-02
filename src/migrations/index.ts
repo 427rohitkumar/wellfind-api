@@ -8,6 +8,8 @@ import * as migration_20261129_004000_test_payment_link from './20261129_004000_
 import * as migration_20261129_091500_address_and_growth from './20261129_091500_address_and_growth';
 import * as migration_20261129_154500_teacher_feedbacks from './20261129_154500_teacher_feedbacks';
 import * as migration_20261201_083820 from './20261201_083820';
+import * as migration_20261202_123000_tuition_joining_cycle from './20261202_123000_tuition_joining_cycle';
+import * as migration_20261202_130500_tuition_payments from './20261202_130500_tuition_payments';
 
 export const migrations = [
   {
@@ -59,5 +61,15 @@ export const migrations = [
     up: migration_20261201_083820.up,
     down: migration_20261201_083820.down,
     name: '20261201_083820'
+  },
+  {
+    up: migration_20261202_123000_tuition_joining_cycle.up,
+    down: migration_20261202_123000_tuition_joining_cycle.down,
+    name: '20261202_123000_tuition_joining_cycle',
+  },
+  {
+    up: migration_20261202_130500_tuition_payments.up,
+    down: migration_20261202_130500_tuition_payments.down,
+    name: '20261202_130500_tuition_payments',
   },
 ];

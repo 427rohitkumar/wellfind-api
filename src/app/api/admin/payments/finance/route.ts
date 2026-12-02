@@ -6,7 +6,8 @@ export async function GET(request: Request): Promise<Response> {
   try {
     const auth = await requireSuperAdmin(request)
     if (!auth.ok) return auth.response
-    return apiSuccess(await getAllocationFinanceSummary(auth.payload), 'Finance summary fetched successfully.')
+    const month = new URL(request.url).searchParams.get('month')
+    return apiSuccess(await getAllocationFinanceSummary(auth.payload, month), 'Finance summary fetched successfully.')
   } catch (err: unknown) {
     return handleRouteError(err, 'Failed to fetch the finance summary.')
   }

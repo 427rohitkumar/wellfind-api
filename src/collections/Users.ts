@@ -1,12 +1,62 @@
 import type { CollectionConfig } from 'payload'
+import { ValidationError } from 'payload'
+import { isValidPhoneNumber, normalizePhoneNumber } from './StudentEnquiries'
 
 export const Users: CollectionConfig = {
   slug: 'users',
   admin: {
     useAsTitle: 'email',
   },
-  auth: true,
+  auth: {
+    tokenExpiration: 60 * 60 * 24 * 30, // 30 days (Payload default 7200s = 2h expired sessions prematurely)
+  },
   hooks: {
+    beforeValidate: [
+      async ({ data, originalDoc, operation, req }) => {
+        if ((operation !== 'create' && operation !== 'update') || typeof data?.phone !== 'string') {
+          return data
+        }
+        const trimmed = data.phone.trim()
+        if (!trimmed) {
+          data.phone = null
+          return data
+        }
+        if (isValidPhoneNumber(trimmed)) {
+          data.phone = normalizePhoneNumber(trimmed)
+        } else {
+          data.phone = trimmed
+        }
+        if (data.phone.startsWith('deleted')) return data
+
+        const digits = data.phone.replace(/\D/g, '')
+        const tail10 = digits.length >= 10 ? digits.slice(-10) : digits
+        const existing = await req.payload.find({
+          collection: 'users',
+          where: {
+            and: [
+              ...(originalDoc?.id ? [{ id: { not_equals: originalDoc.id } }] : []),
+              {
+                or: [
+                  { phone: { equals: data.phone } },
+                  ...(tail10.length === 10 ? [{ phone: { like: tail10 } }] : []),
+                ],
+              },
+            ],
+          },
+          limit: 1,
+          depth: 0,
+          overrideAccess: true,
+          req,
+        })
+        if (existing.docs.length > 0) {
+          throw new ValidationError({
+            collection: 'users',
+            errors: [{ message: 'A user with this phone number already exists.', path: 'phone' }],
+          })
+        }
+        return data
+      },
+    ],
     // Notifications and devices belong to the user (NOT NULL FKs): remove them so an account can still be deleted.
     beforeDelete: [
       async ({ id, req }) => {

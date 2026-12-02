@@ -89,6 +89,28 @@ export async function createTeacherAccount(
     ])
   }
 
+  if (enquiry.mobileNumber) {
+    const digits = String(enquiry.mobileNumber).replace(/\D/g, '')
+    const tail10 = digits.length >= 10 ? digits.slice(-10) : digits
+    const existingPhone = await (payload as any).find({
+      collection: 'users',
+      where: {
+        or: [
+          { phone: { equals: enquiry.mobileNumber } },
+          ...(tail10.length === 10 ? [{ phone: { like: tail10 } }] : []),
+        ],
+      },
+      limit: 1,
+      depth: 0,
+      overrideAccess: true,
+    })
+    if (existingPhone.docs.length > 0) {
+      throw new ServiceError('An account with this mobile number already exists.', 409, [
+        { field: 'mobileNumber', message: 'This mobile number is already registered.' },
+      ])
+    }
+  }
+
   const user = (await (payload as any).create({
     collection: 'users',
     data: {

@@ -106,6 +106,10 @@ async function markPaid(
       })
     }
   }
+  if (row.category === 'tuition_fee') {
+    const { syncTuitionPaymentToFinance } = await import('@/services/tuitionPaymentService')
+    await syncTuitionPaymentToFinance(payload, updated)
+  }
   return updated
 }
 

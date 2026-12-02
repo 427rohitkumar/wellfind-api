@@ -13,6 +13,7 @@ import {
   type AllocationStatus,
 } from '@/lib/teacherAllocation'
 import { syncAgreementForAllocation, validateCommissionPolicy } from '@/services/finance/commissionEngine'
+import { computeAnniversaryCycle } from '@/services/finance/dates'
 import { toPaise } from '@/services/finance/money'
 import { classMatches, subjectMatches } from '@/lib/teacherMatching'
 import {
@@ -76,6 +77,12 @@ export function serializeAllocation(doc: Record<string, any>, opts: { hideCommis
     collectionMode: hide ? null : (doc.collectionMode ?? 'hybrid'),
     allocatedBy: extractRelationId(doc.allocatedBy),
     allocatedAt: doc.allocatedAt,
+    effectiveStartDate: doc.effectiveStartDate ?? null,
+    joiningConfirmedByTeacher: Boolean(doc.joiningConfirmedByTeacher),
+    joiningConfirmedAt: doc.joiningConfirmedAt ?? null,
+    joiningSetBy: extractRelationId(doc.joiningSetBy),
+    joiningNotes: doc.joiningNotes ?? null,
+    billingCycle: computeAnniversaryCycle(doc.effectiveStartDate || doc.allocatedAt),
     statusHistory: Array.isArray(doc.statusHistory)
       ? doc.statusHistory.map((h: Record<string, any>) => ({
           fromStatus: h.fromStatus ?? null,
@@ -547,5 +554,124 @@ export async function updateAllocationStatus(
   })
   const { pushAllocationStatus } = await import('@/services/pushEvents')
   pushAllocationStatus(payload, id, next, byTeacher)
+  return result
+}
+
+function parseJoiningDateIso(raw: unknown): string {
+  if (typeof raw !== 'string' || !raw.trim()) {
+    throw badRequest('joiningDate', 'Please provide a valid joining date.')
+  }
+  const s = raw.trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const d = new Date(`${s}T00:00:00+05:30`)
+    if (Number.isNaN(d.getTime())) throw badRequest('joiningDate', 'Invalid joining date.')
+    return d.toISOString()
+  }
+  const d = new Date(s)
+  if (Number.isNaN(d.getTime())) throw badRequest('joiningDate', 'Invalid joining date.')
+  return d.toISOString()
+}
+
+/**
+ * Sets or confirms the actual tuition joining date (`effectiveStartDate`) and monthly billing cycle.
+ * Admin can set/update the date; Teacher confirms it (and promotes `accepted` -> `active`).
+ */
+export async function updateAllocationJoining(
+  payload: Payload,
+  id: number,
+  body: Record<string, unknown>,
+  user: AuthUserRecord,
+) {
+  const joiningNotes =
+    typeof body.joiningNotes === 'string'
+      ? body.joiningNotes.trim().slice(0, 500)
+      : undefined
+
+  const result = await runInTransaction(payload, user, async (txReq) => {
+    const { doc, isAdmin } = await loadAllocationForUser(payload, id, user, txReq)
+    if (['rejected', 'completed', 'cancelled'].includes(String(doc.status))) {
+      throw new ServiceError(`Cannot update joining date for a ${doc.status} allocation.`, 409)
+    }
+    if (!isAdmin && !['accepted', 'active', 'paused'].includes(String(doc.status))) {
+      throw new ServiceError('Accept the allocation before confirming the joining date.', 409)
+    }
+
+    const nowIso = new Date().toISOString()
+    const nextStartIso =
+      body.joiningDate !== undefined && body.joiningDate !== null && body.joiningDate !== ''
+        ? parseJoiningDateIso(body.joiningDate)
+        : (doc.effectiveStartDate ?? null)
+
+    if (!nextStartIso) {
+      throw badRequest('joiningDate', 'Please select a tuition joining date.')
+    }
+
+    const patch: Record<string, any> = {
+      effectiveStartDate: nextStartIso,
+      ...(joiningNotes !== undefined ? { joiningNotes } : {}),
+    }
+
+    if (isAdmin) {
+      patch.joiningSetBy = user.id
+      if (body.confirm === true) {
+        patch.joiningConfirmedByTeacher = true
+        patch.joiningConfirmedAt = nowIso
+      } else if (body.joiningDate !== undefined) {
+        patch.joiningConfirmedByTeacher = false
+        patch.joiningConfirmedAt = null
+      }
+    } else {
+      if (!doc.joiningSetBy && body.joiningDate) {
+        patch.joiningSetBy = user.id
+      }
+      patch.joiningConfirmedByTeacher = true
+      patch.joiningConfirmedAt = nowIso
+      if (doc.status === 'accepted') {
+        const history = Array.isArray(doc.statusHistory) ? doc.statusHistory : []
+        patch.status = 'active'
+        patch.statusHistory = [
+          ...history,
+          {
+            fromStatus: 'accepted',
+            toStatus: 'active',
+            reason: 'Tuition joining date confirmed by teacher.',
+            changedBy: user.id,
+            changedAt: nowIso,
+          },
+        ]
+      }
+    }
+
+    const updated = (await (payload as any).update({
+      collection: 'teacher-allocations',
+      id,
+      data: patch,
+      depth: 1,
+      overrideAccess: true,
+      req: txReq,
+    })) as Record<string, any>
+
+    // Keep active FinancialAgreement's effectiveFrom aligned with actual joining date.
+    const activeAgreements = await (payload as any).find({
+      collection: 'financial-agreements',
+      where: { and: [{ allocation: { equals: id } }, { isActive: { equals: true } }] },
+      limit: 5,
+      depth: 0,
+      overrideAccess: true,
+      req: txReq,
+    })
+    for (const ag of activeAgreements.docs as Record<string, any>[]) {
+      await (payload as any).update({
+        collection: 'financial-agreements',
+        id: ag.id,
+        data: { effectiveFrom: nextStartIso },
+        overrideAccess: true,
+        req: txReq,
+      })
+    }
+
+    return serializeAllocation(updated, { hideCommission: !isAdmin })
+  })
+
   return result
 }

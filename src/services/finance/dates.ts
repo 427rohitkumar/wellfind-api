@@ -159,6 +159,40 @@ export function resolvePeriodRange(
   }
 }
 
+export type ProrationPolicy =
+  | 'anniversary_date'
+  | 'calendar_days'
+  | 'exact_30_days'
+  | 'calendar_full_carryforward'
+  | 'no_proration'
+
+/**
+ * Computes the start-date-to-same-date-next-month cycle (e.g. 2 Dec -> 2 Jan) in IST.
+ */
+export function computeAnniversaryCycle(
+  joiningIso: string | null | undefined,
+  referenceMonth = currentMonthIST(),
+): { billingDay: number; cycleStartDate: string; nextDueDate: string } | null {
+  if (!joiningIso) return null
+  const d = new Date(joiningIso)
+  if (Number.isNaN(d.getTime())) return null
+  const w = toIstWall(d)
+  const billingDay = w.getUTCDate()
+
+  const [refY, refM] = referenceMonth.split('-').map(Number)
+  const totalCur = daysInMonth(referenceMonth)
+  const curDay = Math.min(billingDay, totalCur)
+  const cycleStartDate = `${refY}-${String(refM).padStart(2, '0')}-${String(curDay).padStart(2, '0')}`
+
+  const nextY = refM === 12 ? refY + 1 : refY
+  const nextM = refM === 12 ? 1 : refM + 1
+  const nextMonthKey = `${nextY}-${String(nextM).padStart(2, '0')}`
+  const nextDay = Math.min(billingDay, daysInMonth(nextMonthKey))
+  const nextDueDate = `${nextMonthKey}-${String(nextDay).padStart(2, '0')}`
+
+  return { billingDay, cycleStartDate, nextDueDate }
+}
+
 /**
  * Calculates active days and proration factor for an allocation in a given `YYYY-MM` month.
  */
@@ -166,7 +200,7 @@ export function calcProrationForMonth(
   effectiveStartIso: string,
   effectiveEndIso: string | null | undefined,
   periodMonth: string,
-  policy: 'calendar_days' | 'exact_30_days' | 'no_proration' = 'calendar_days',
+  policy: ProrationPolicy = 'anniversary_date',
 ): { activeDays: number; totalDaysInMonth: number; prorationFactor: number } {
   const [y, m] = periodMonth.split('-').map(Number)
   const totalDays = daysInMonth(periodMonth)
@@ -189,9 +223,34 @@ export function calcProrationForMonth(
   const activeDays = Math.max(0, endDay - startDay + 1)
 
   if (activeDays === 0) return { activeDays: 0, totalDaysInMonth: totalDays, prorationFactor: 0 }
-  if (policy === 'no_proration' || activeDays >= totalDays) {
+  if (policy === 'anniversary_date' || policy === 'no_proration') {
     return { activeDays, totalDaysInMonth: totalDays, prorationFactor: 1 }
   }
+
+  if (policy === 'calendar_full_carryforward') {
+    const startWall = toIstWall(startDate)
+    const startMonthKey = `${startWall.getUTCFullYear()}-${String(startWall.getUTCMonth() + 1).padStart(2, '0')}`
+    const prevY = m === 1 ? y - 1 : y
+    const prevM = m === 1 ? 12 : m - 1
+    const prevMonthKey = `${prevY}-${String(prevM).padStart(2, '0')}`
+
+    // Month 1: full charge/payout; unused days before startDay carry forward as credit to Month 2.
+    if (startMonthKey === periodMonth) {
+      return { activeDays, totalDaysInMonth: totalDays, prorationFactor: 1 }
+    }
+    if (startMonthKey === prevMonthKey && endDay >= totalDays) {
+      const prevTotal = daysInMonth(prevMonthKey)
+      const unusedDays = Math.max(0, startWall.getUTCDate() - 1)
+      const creditFactor = unusedDays / prevTotal
+      const factor = Math.max(0, Math.round((1 - creditFactor) * 10000) / 10000)
+      return { activeDays, totalDaysInMonth: totalDays, prorationFactor: factor }
+    }
+  }
+
+  if (activeDays >= totalDays) {
+    return { activeDays, totalDaysInMonth: totalDays, prorationFactor: 1 }
+  }
+
   const denom = policy === 'exact_30_days' ? 30 : totalDays
   const factor = Math.min(1, Math.round((activeDays / denom) * 10000) / 10000)
   return { activeDays, totalDaysInMonth: totalDays, prorationFactor: factor }

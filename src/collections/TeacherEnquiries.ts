@@ -536,6 +536,34 @@ export const TeacherEnquiries: CollectionConfig = {
           typeof data.mobileNumber === 'string'
         ) {
           data.mobileNumber = normalizeTeacherPhoneNumber(data.mobileNumber)
+          const digits = data.mobileNumber.replace(/\D/g, '')
+          const tail10 = digits.length >= 10 ? digits.slice(-10) : digits
+          if (data.mobileNumber && !data.mobileNumber.startsWith('deleted')) {
+            const dup = await req.payload.find({
+              collection: 'teacher-enquiries',
+              where: {
+                and: [
+                  ...(originalDoc?.id ? [{ id: { not_equals: originalDoc.id } }] : []),
+                  {
+                    or: [
+                      { mobileNumber: { equals: data.mobileNumber } },
+                      ...(tail10.length === 10 ? [{ mobileNumber: { like: tail10 } }] : []),
+                    ],
+                  },
+                ],
+              },
+              limit: 1,
+              depth: 0,
+              overrideAccess: true,
+              req,
+            })
+            if (dup.docs.length > 0) {
+              throw new TeacherWorkflowError(
+                'A teacher application with this mobile number already exists.',
+                'mobileNumber',
+              )
+            }
+          }
         }
 
         // Validate status transition and mandatory reason on update

@@ -11,7 +11,17 @@ export async function getPaymentStats(payload: Payload) {
     pagination: false,
     depth: 0,
     overrideAccess: true,
-    select: { category: true, status: true, amount: true, paidAt: true, createdAt: true, gateway: true, method: true, mode: true },
+    select: {
+      category: true,
+      status: true,
+      amount: true,
+      paidAt: true,
+      createdAt: true,
+      gateway: true,
+      method: true,
+      mode: true,
+      collectionChannel: true,
+    },
   })
   const rows = res.docs as Record<string, any>[]
   const now = Date.now()
@@ -61,6 +71,11 @@ export async function getPaymentStats(payload: Payload) {
     methods[m] = (methods[m] || 0) + 1
   }
 
+  const tuitionPaid = paid.filter((r) => r.category === 'tuition_fee')
+  const tuitionOnline = tuitionPaid.filter((r) => !r.collectionChannel || r.collectionChannel === 'razorpay_link')
+  const tuitionCash = tuitionPaid.filter((r) => r.collectionChannel === 'cash')
+  const tuitionDirectQr = tuitionPaid.filter((r) => r.collectionChannel === 'direct_qr')
+
   const attempts = rows.filter((r) => r.status === 'paid' || r.status === 'failed').length
   return {
     totals: {
@@ -79,6 +94,14 @@ export async function getPaymentStats(payload: Payload) {
     },
     byCategory,
     months,
+    tuitionByChannel: {
+      onlineCollected: sum(tuitionOnline),
+      onlineCount: tuitionOnline.length,
+      cashCollected: sum(tuitionCash),
+      cashCount: tuitionCash.length,
+      directQrCollected: sum(tuitionDirectQr),
+      directQrCount: tuitionDirectQr.length,
+    },
     methods: Object.entries(methods).map(([method, count]) => ({ method, count })).sort((a, b) => b.count - a.count),
   }
 }
@@ -88,34 +111,91 @@ export async function getPaymentStats(payload: Payload) {
  * Wellfind commission, and what each teacher is due. Online tuition payments are not collected yet,
  * so "expected" comes from the fee decided at allocation time.
  */
-export async function getAllocationFinanceSummary(payload: Payload) {
-  const res = await (payload as any).find({
-    collection: 'teacher-allocations',
-    where: { status: { in: ['assigned', 'accepted', 'active'] } },
-    limit: 1000,
-    depth: 1,
-    overrideAccess: true,
-  })
+export async function getAllocationFinanceSummary(payload: Payload, rawMonth?: string | null) {
+  const { currentMonthIST } = await import('@/services/finance/dates')
+  const { extractRelationId } = await import('@/lib/studentValidation')
+  const month = rawMonth && /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : currentMonthIST()
+
+  const [res, payRes] = await Promise.all([
+    (payload as any).find({
+      collection: 'teacher-allocations',
+      where: { status: { in: ['assigned', 'accepted', 'active'] } },
+      limit: 1000,
+      depth: 1,
+      overrideAccess: true,
+    }),
+    (payload as any).find({
+      collection: 'payments',
+      where: {
+        and: [
+          { category: { equals: 'tuition_fee' } },
+          { billingMonth: { equals: month } },
+        ],
+      },
+      sort: '-createdAt',
+      limit: 2000,
+      depth: 0,
+      overrideAccess: true,
+    }),
+  ])
+
+  const paymentsByAlloc = new Map<number, Record<string, any>>()
+  for (const p of payRes.docs as Record<string, any>[]) {
+    const allocId = Number(extractRelationId(p.allocation))
+    if (!allocId) continue
+    const prev = paymentsByAlloc.get(allocId)
+    // Prefer a paid record over created/failed; otherwise keep latest.
+    if (!prev || (prev.status !== 'paid' && p.status === 'paid')) {
+      paymentsByAlloc.set(allocId, p)
+    }
+  }
+
   const rows = (res.docs as Record<string, any>[])
     .filter((a) => typeof a.student === 'object' && typeof a.teacher === 'object')
-    .map((a) => ({
-      id: a.id,
-      studentId: a.student.id,
-      studentName: a.student.name,
-      studentClass: a.student.studentClass,
-      teacherId: a.teacher.id,
-      teacherName: a.teacher.name,
-      subject: a.subject,
-      status: a.status,
-      monthlyFee: a.monthlyFee ?? null,
-      commissionPercent: a.commissionPercent ?? null,
-      commissionAmount: a.commissionAmount ?? null,
-      teacherPayout: a.teacherPayout ?? null,
-      allocatedAt: a.allocatedAt,
-    }))
+    .map((a) => {
+      const pay = paymentsByAlloc.get(Number(a.id))
+      const paymentStatus = pay?.status === 'paid' ? 'paid' : pay?.paymentToken ? 'link_sent' : 'pending'
+      return {
+        id: a.id,
+        studentId: a.student.id,
+        studentName: a.student.name,
+        studentClass: a.student.studentClass,
+        parentName: a.student.parentName ?? null,
+        parentPhone: a.student.phoneNumber ?? null,
+        parentEmail: a.student.parentEmail ?? null,
+        teacherId: a.teacher.id,
+        teacherName: a.teacher.name,
+        subject: a.subject,
+        status: a.status,
+        monthlyFee: a.monthlyFee ?? null,
+        commissionPercent: a.commissionPercent ?? null,
+        commissionAmount: a.commissionAmount ?? null,
+        teacherPayout: a.teacherPayout ?? null,
+        allocatedAt: a.allocatedAt,
+        effectiveStartDate: a.effectiveStartDate ?? null,
+        paymentStatus,
+        payment: pay
+          ? {
+              id: pay.id,
+              amount: Number(pay.amount || 0),
+              status: pay.status,
+              method: pay.method ?? null,
+              collectionChannel: pay.collectionChannel ?? null,
+              collectedByName: pay.collectedByName ?? null,
+              referenceNumber: pay.referenceNumber ?? null,
+              paidAt: pay.paidAt ?? null,
+              paymentToken: pay.paymentToken ?? null,
+            }
+          : null,
+      }
+    })
 
   const priced = rows.filter((r) => typeof r.monthlyFee === 'number')
   const sum = (key: 'monthlyFee' | 'commissionAmount' | 'teacherPayout') => priced.reduce((s, r) => s + Number(r[key] || 0), 0)
+  const paidRows = rows.filter((r) => r.paymentStatus === 'paid')
+  const pendingRows = rows.filter((r) => r.paymentStatus !== 'paid')
+  const paidAmount = paidRows.reduce((s, r) => s + Number(r.payment?.amount ?? r.monthlyFee ?? 0), 0)
+  const pendingAmount = pendingRows.reduce((s, r) => s + Number(r.monthlyFee || 0), 0)
 
   const teachers = new Map<number | string, { teacherId: number | string; teacherName: string; students: number; monthlyFee: number; commission: number; payout: number }>()
   for (const r of priced) {
@@ -128,12 +208,18 @@ export async function getAllocationFinanceSummary(payload: Payload) {
   }
 
   return {
+    month,
     totals: {
       liveAllocations: rows.length,
       withoutTerms: rows.length - priced.length,
       expectedMonthlyFees: sum('monthlyFee'),
       expectedCommission: sum('commissionAmount'),
       expectedTeacherPayouts: sum('teacherPayout'),
+      paidAmount,
+      pendingAmount,
+      paidCount: paidRows.length,
+      pendingCount: pendingRows.length,
+      linkSentCount: rows.filter((r) => r.paymentStatus === 'link_sent').length,
     },
     allocations: rows,
     teachers: [...teachers.values()].sort((a, b) => b.payout - a.payout),

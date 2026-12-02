@@ -107,8 +107,8 @@ export const FinancialSettings: GlobalConfig = {
     {
       name: 'prorationPolicy',
       type: 'select',
-      options: ['calendar_days', 'exact_30_days', 'no_proration'],
-      defaultValue: 'calendar_days',
+      options: ['anniversary_date', 'calendar_days', 'exact_30_days', 'calendar_full_carryforward', 'no_proration'],
+      defaultValue: 'anniversary_date',
       required: true,
     },
 

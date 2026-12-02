@@ -22,6 +22,7 @@ interface PeriodMetrics {
   onlineAssessmentRevenuePaise: number
   assessmentRevenuePaise: number
   registrationRevenuePaise: number
+  heldRegistrationDepositsPaise: number
   courseRevenuePaise: number
   advertisingRevenuePaise: number
   otherRevenuePaise: number
@@ -44,6 +45,7 @@ function emptyMetrics(): PeriodMetrics {
     onlineAssessmentRevenuePaise: 0,
     assessmentRevenuePaise: 0,
     registrationRevenuePaise: 0,
+    heldRegistrationDepositsPaise: 0,
     courseRevenuePaise: 0,
     advertisingRevenuePaise: 0,
     otherRevenuePaise: 0,
@@ -66,6 +68,7 @@ function accumulateMetrics(
   startIso: string,
   endIso: string,
   recognitionPolicy: 'accrual_on_active' | 'cash_on_collection',
+  earnedRegistrationPaymentIds?: Set<number>,
 ): PeriodMetrics {
   const m = emptyMetrics()
 
@@ -105,7 +108,13 @@ function accumulateMetrics(
       if (status === 'settled') m.paidAssessmentsCount += 1
       if (status === 'settled') m.cashInflowPaise += gross
     } else if (t.transactionType === 'teacher_registration_fee' && status === 'settled') {
-      m.registrationRevenuePaise += gross
+      const payId = extractRelationId(t.paymentId)
+      const isEarned = !earnedRegistrationPaymentIds || (payId !== null && earnedRegistrationPaymentIds.has(Number(payId)))
+      if (isEarned) {
+        m.registrationRevenuePaise += gross
+      } else {
+        m.heldRegistrationDepositsPaise += gross
+      }
       m.cashInflowPaise += gross
     } else if (t.transactionType === 'course_revenue' && status === 'settled') {
       m.courseRevenuePaise += gross
@@ -170,7 +179,7 @@ export async function getOverviewDashboard(payload: Payload, sp: URLSearchParams
   await syncExistingOperationalDataToLedger(payload)
   await generateMonthlyCommissionRecords(payload, currentMonthIST()).catch(() => undefined)
 
-  const [txnsRes, expRes, commRes, allocRes, studentsRes, teachersRes, testsRes, accountsRes] = await Promise.all([
+  const [txnsRes, expRes, commRes, allocRes, allAllocRes, regPayRes, studentsRes, teachersRes, testsRes, accountsRes] = await Promise.all([
     (payload as any).find({
       collection: 'financial-transactions',
       where: includeTest ? {} : { isTestMode: { equals: false } },
@@ -188,6 +197,27 @@ export async function getOverviewDashboard(payload: Payload, sp: URLSearchParams
       depth: 0,
       overrideAccess: true,
     }),
+    (payload as any).find({
+      collection: 'teacher-allocations',
+      where: { status: { in: ['accepted', 'active', 'paused', 'completed'] } },
+      limit: 2000,
+      depth: 0,
+      overrideAccess: true,
+    }),
+    (payload as any).find({
+      collection: 'payments',
+      where: {
+        and: [
+          { category: { equals: 'teacher_registration' } },
+          { status: { equals: 'paid' } },
+          ...(includeTest ? [] : [{ mode: { not_equals: 'test' } }]),
+        ],
+      },
+      sort: '-paidAt',
+      limit: 2000,
+      depth: 1,
+      overrideAccess: true,
+    }),
     (payload as any).count({ collection: 'students', where: { status: { equals: 'active' } }, overrideAccess: true }),
     (payload as any).count({ collection: 'teacher-profiles', where: { approvalStatus: { equals: 'approved' } }, overrideAccess: true }),
     (payload as any).find({ collection: 'enquiry-tests', limit: 2000, depth: 0, overrideAccess: true }),
@@ -198,11 +228,75 @@ export async function getOverviewDashboard(payload: Payload, sp: URLSearchParams
   const expenses = expRes.docs as Record<string, any>[]
   const commRecords = commRes.docs as Record<string, any>[]
   const activeAllocs = allocRes.docs as Record<string, any>[]
+  const allConfirmedAllocs = allAllocRes.docs as Record<string, any>[]
+  const regPayments = regPayRes.docs as Record<string, any>[]
   const tests = testsRes.docs as Record<string, any>[]
   const accounts = accountsRes.docs as Record<string, any>[]
 
-  const cur = accumulateMetrics(txns, expenses, commRecords, range.startIso, range.endIso, settings.revenueRecognitionPolicy)
-  const prev = accumulateMetrics(txns, expenses, commRecords, range.prevStartIso, range.prevEndIso, settings.revenueRecognitionPolicy)
+  // Only teachers who have received at least one confirmed/live student allocation
+  // convert their ₹1,000 registration deposit into 100% earned Wellfind revenue.
+  // Unallocated teachers' deposits remain Refund-Protected (6-month guarantee).
+  const allocatedTeacherIds = new Set<number>()
+  for (const a of allConfirmedAllocs) {
+    const tid = extractRelationId(a.teacher)
+    if (tid) allocatedTeacherIds.add(Number(tid))
+  }
+
+  const earnedRegistrationPaymentIds = new Set<number>()
+  let earnedRegAllTimePaise = 0
+  let heldRegAllTimePaise = 0
+  let refundEligiblePaise = 0
+  let earnedRegCount = 0
+  let refundEligibleCount = 0
+  const heldDepositsList: {
+    paymentId: number
+    teacherName: string
+    email: string
+    paidAt: string
+    amount: number
+    guaranteeDeadline: string
+    daysRemaining: number
+    status: 'Refund-Guarded' | 'Refund Eligible'
+    isTestMode: boolean
+  }[] = []
+
+  const nowMs = Date.now()
+  const GUARANTEE_DAYS = 180
+  for (const p of regPayments) {
+    const enq = typeof p.teacherEnquiry === 'object' ? p.teacherEnquiry : null
+    const teacherProfileId = extractRelationId(enq?.teacherProfile)
+    const amtPaise = toPaise(Number(p.amount || 0))
+    if (teacherProfileId && allocatedTeacherIds.has(Number(teacherProfileId))) {
+      earnedRegistrationPaymentIds.add(Number(p.id))
+      earnedRegAllTimePaise += amtPaise
+      earnedRegCount += 1
+    } else {
+      heldRegAllTimePaise += amtPaise
+      const paidIso = String(p.paidAt || p.createdAt)
+      const paidMs = new Date(paidIso).getTime()
+      const deadlineMs = paidMs + GUARANTEE_DAYS * 86_400_000
+      const daysRemaining = Math.max(0, Math.ceil((deadlineMs - nowMs) / 86_400_000))
+      const isRefundEligible = daysRemaining === 0
+      if (isRefundEligible) {
+        refundEligiblePaise += amtPaise
+        refundEligibleCount += 1
+      }
+      heldDepositsList.push({
+        paymentId: Number(p.id),
+        teacherName: String(enq?.fullName || p.payerName || 'Teacher'),
+        email: String(enq?.email || p.payerEmail || ''),
+        paidAt: paidIso,
+        amount: Number(p.amount || 0),
+        guaranteeDeadline: new Date(deadlineMs).toISOString(),
+        daysRemaining,
+        status: isRefundEligible ? 'Refund Eligible' : 'Refund-Guarded',
+        isTestMode: p.mode === 'test',
+      })
+    }
+  }
+
+  const cur = accumulateMetrics(txns, expenses, commRecords, range.startIso, range.endIso, settings.revenueRecognitionPolicy, earnedRegistrationPaymentIds)
+  const prev = accumulateMetrics(txns, expenses, commRecords, range.prevStartIso, range.prevEndIso, settings.revenueRecognitionPolicy, earnedRegistrationPaymentIds)
 
   // Outstanding receivables & payables (current point-in-time position)
   let outstandingReceivablesPaise = 0
@@ -260,7 +354,7 @@ export async function getOverviewDashboard(payload: Payload, sp: URLSearchParams
     const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1))
     const ym = d.toISOString().slice(0, 7)
     const mRange = resolvePeriodRange('custom', `${ym}-01`, `${ym}-${new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()}`)
-    const mm = accumulateMetrics(txns, expenses, commRecords, mRange.startIso, mRange.endIso, settings.revenueRecognitionPolicy)
+    const mm = accumulateMetrics(txns, expenses, commRecords, mRange.startIso, mRange.endIso, settings.revenueRecognitionPolicy, earnedRegistrationPaymentIds)
     monthlyTrend.push({
       month: ym,
       revenue: toRupees(mm.grossRevenuePaise),
@@ -306,8 +400,16 @@ export async function getOverviewDashboard(payload: Payload, sp: URLSearchParams
   return {
     period: range,
     kpis: {
-      totalGrossRevenue: kpi('Total Gross Revenue', cur.grossRevenuePaise, prev.grossRevenuePaise, 'Recognized business revenue'),
+      totalGrossRevenue: kpi('Total Gross Revenue', cur.grossRevenuePaise, prev.grossRevenuePaise, 'Earned business revenue only'),
       teacherCommissionRevenue: kpi('Teacher Commission Revenue', cur.commissionRevenuePaise, prev.commissionRevenuePaise, 'Wellfind margin from tuitions'),
+      registrationRevenue: kpi('Earned Registration Revenue', cur.registrationRevenuePaise, prev.registrationRevenuePaise, 'Allocated teachers only'),
+      heldRegistrationDeposits: {
+        label: 'Held Registration Deposits',
+        amount: toRupees(heldRegAllTimePaise),
+        previousAmount: null,
+        changePercent: null,
+        context: `${heldDepositsList.length} unallocated · 6-mo refund guarded`,
+      },
       assessmentRevenue: kpi('Assessment Revenue', cur.assessmentRevenuePaise, prev.assessmentRevenuePaise, `${cur.paidAssessmentsCount} paid assessments`),
       totalExpenses: kpi('Total Expenses', cur.operatingExpensePaise + cur.directCostPaise, prev.operatingExpensePaise + prev.directCostPaise, 'Direct + operating expenses'),
       grossProfit: kpi('Gross Profit', cur.grossProfitPaise, prev.grossProfitPaise, 'Gross revenue − direct costs'),
@@ -344,6 +446,15 @@ export async function getOverviewDashboard(payload: Payload, sp: URLSearchParams
     ],
     expenseBreakdown: [...expByCatMap.entries()].map(([category, paise]) => ({ category, amount: toRupees(paise) })),
     monthlyTrend,
+    registrationEscrow: {
+      earnedAmount: toRupees(earnedRegAllTimePaise),
+      earnedCount: earnedRegCount,
+      heldAmount: toRupees(heldRegAllTimePaise),
+      heldCount: heldDepositsList.length,
+      refundEligibleAmount: toRupees(refundEligiblePaise),
+      refundEligibleCount,
+      items: heldDepositsList,
+    },
     businessPosition: {
       totalActiveStudents: Number(studentsRes.totalDocs ?? 0),
       totalActiveTeachers: Number(teachersRes.totalDocs ?? 0),
@@ -411,6 +522,7 @@ export const REPORT_TYPES = [
   'outstanding_receivables',
   'outstanding_payables',
   'transaction_ledger',
+  'held_registration_deposits',
 ] as const
 
 export async function generateFinancialReport(payload: Payload, sp: URLSearchParams, admin: AuthUserRecord) {
@@ -447,6 +559,11 @@ export async function generateFinancialReport(payload: Payload, sp: URLSearchPar
       { lineItem: 'Gross Profit', category: 'Subtotal', amount: overview.kpis.grossProfit.amount },
       { lineItem: 'Operating & Direct Expenses', category: 'Expense', amount: overview.kpis.totalExpenses.amount },
       { lineItem: 'Net Operating Profit / Loss', category: 'Net Result', amount: overview.kpis.netOperatingProfit.amount },
+      {
+        lineItem: 'Held Registration Deposits (Unallocated Teachers — Excluded from Revenue)',
+        category: 'Refund-Guarded Escrow',
+        amount: overview.registrationEscrow?.heldAmount ?? 0,
+      },
     ]
     summary = {
       grossRevenue: overview.kpis.totalGrossRevenue.amount,
@@ -484,6 +601,32 @@ export async function generateFinancialReport(payload: Payload, sp: URLSearchPar
       { item: 'Net Cash Flow', amount: overview.cashFlow.netCashFlow },
     ]
     summary = overview.cashFlow
+  } else if (reportType === 'held_registration_deposits') {
+    const escrow = overview.registrationEscrow
+    columns = [
+      { key: 'teacherName', label: 'Teacher' },
+      { key: 'email', label: 'Email' },
+      { key: 'paidAt', label: 'Paid Date' },
+      { key: 'amount', label: 'Deposit (INR)' },
+      { key: 'guaranteeDeadline', label: '6-Month Deadline' },
+      { key: 'daysRemaining', label: 'Days Left' },
+      { key: 'status', label: 'Escrow Status' },
+    ]
+    rows = (escrow?.items || []).map((item) => ({
+      teacherName: item.teacherName,
+      email: item.email,
+      paidAt: String(item.paidAt || '').slice(0, 10),
+      amount: item.amount,
+      guaranteeDeadline: String(item.guaranteeDeadline || '').slice(0, 10),
+      daysRemaining: item.daysRemaining,
+      status: item.status,
+    }))
+    summary = {
+      heldAmount: escrow?.heldAmount ?? 0,
+      heldTeachersCount: escrow?.heldCount ?? 0,
+      earnedRegistrationAmount: escrow?.earnedAmount ?? 0,
+      refundEligibleAmount: escrow?.refundEligibleAmount ?? 0,
+    }
   } else {
     // Detailed ledger-backed reports
     const txnsRes = await (payload as any).find({

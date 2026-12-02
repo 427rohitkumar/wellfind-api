@@ -4,6 +4,7 @@ import { getPublicWebBaseUrl, type AuthUserRecord } from '@/lib/api'
 import { testPeriods } from '@/collections/AllocationWork'
 import { extractRelationId, extractSubjectNames } from '@/lib/studentValidation'
 import { ServiceError } from '@/services/studentService'
+import { computeAnniversaryCycle } from '@/services/finance/dates'
 import { findTeacherProfileForUser } from '@/services/teacherAllocationService'
 
 /**
@@ -89,6 +90,11 @@ export async function getStudentDetail(payload: Payload, user: AuthUserRecord, i
     status: a.status,
     subject: a.subject,
     allocatedAt: a.allocatedAt,
+    effectiveStartDate: a.effectiveStartDate ?? null,
+    joiningConfirmedByTeacher: Boolean(a.joiningConfirmedByTeacher),
+    joiningConfirmedAt: a.joiningConfirmedAt ?? null,
+    joiningNotes: a.joiningNotes ?? null,
+    billingCycle: computeAnniversaryCycle(a.effectiveStartDate || a.allocatedAt),
     notes: a.allocationNotes ?? null,
     timetable: Array.isArray(a.timetable) ? a.timetable.map((t: any) => ({ day: t.day, startTime: t.startTime, endTime: t.endTime })) : [],
     canRecord: WRITABLE.includes(a.status),

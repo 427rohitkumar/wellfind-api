@@ -69,14 +69,15 @@ export async function getAnalyticsOverview(period: AnalyticsPeriod) {
   const startDate = ymd(start)
   const endDate = ymd(end)
 
-  const [cur, prev, trendRows, channelRows, pageRows, deviceRows, countryRows, eventRows] = await Promise.all([
+  const [cur, prev, trendRows, channelRows, pageRows, deviceRows, countryRows, cityRows, eventRows] = await Promise.all([
     totals(startDate, endDate),
     totals(ymd(prevStart), ymd(prevEnd)),
     runGaReport({ dimensions: ['date'], metrics: ['activeUsers', 'newUsers', 'sessions', 'screenPageViews'], startDate, endDate, limit: 400 }),
     runGaReport({ dimensions: ['sessionDefaultChannelGroup'], metrics: ['sessions', 'activeUsers', 'engagementRate', 'keyEvents'], startDate, endDate, orderByMetric: 'sessions', limit: 10 }),
     runGaReport({ dimensions: ['pagePath', 'pageTitle'], metrics: ['screenPageViews', 'activeUsers', 'sessions', 'userEngagementDuration', 'keyEvents'], startDate, endDate, orderByMetric: 'screenPageViews', limit: 6 }),
     runGaReport({ dimensions: ['deviceCategory'], metrics: ['activeUsers'], startDate, endDate, orderByMetric: 'activeUsers', limit: 5 }),
-    runGaReport({ dimensions: ['country'], metrics: ['activeUsers'], startDate, endDate, orderByMetric: 'activeUsers', limit: 4 }),
+    runGaReport({ dimensions: ['country', 'countryId'], metrics: ['activeUsers', 'sessions'], startDate, endDate, orderByMetric: 'activeUsers', limit: 30 }),
+    runGaReport({ dimensions: ['city', 'region', 'country', 'countryId'], metrics: ['activeUsers', 'sessions'], startDate, endDate, orderByMetric: 'activeUsers', limit: 30 }),
     runGaReport({ dimensions: ['eventName'], metrics: ['eventCount', 'keyEvents'], startDate, endDate, orderByMetric: 'eventCount', limit: 5 }),
   ])
 
@@ -133,7 +134,20 @@ export async function getAnalyticsOverview(period: AnalyticsPeriod) {
       label: String(r.deviceCategory).replace(/^./, (c) => c.toUpperCase()),
       value: deviceTotal > 0 ? Math.round((Number(r.activeUsers) / deviceTotal) * 100) : 0,
     })),
-    geography: countryRows.rows.map((r) => ({ label: String(r.country), value: Number(r.activeUsers) })),
+    geography: countryRows.rows.map((r) => ({
+      label: String(r.country),
+      value: Number(r.activeUsers),
+      countryCode: String(r.countryId || ''),
+      sessions: Number(r.sessions || 0),
+    })),
+    cities: cityRows.rows.map((r) => ({
+      city: String(r.city || '(not set)'),
+      region: String(r.region || ''),
+      country: String(r.country || ''),
+      countryCode: String(r.countryId || ''),
+      users: Number(r.activeUsers || 0),
+      sessions: Number(r.sessions || 0),
+    })),
     topEvents: eventRows.rows.map((r) => ({ name: String(r.eventName), count: Number(r.eventCount), keyEvent: Number(r.keyEvents) > 0 })),
   }
 }
