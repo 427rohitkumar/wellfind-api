@@ -59,11 +59,32 @@ async function paidFor(payload: Payload, allocationIds: number[]) {
   return map
 }
 
+function computeRegFeeRecovery(regFee: Record<string, any> | null | undefined) {
+  const status = String(regFee?.status || 'pending')
+  const recoveryMode = String(regFee?.recoveryMode || 'none')
+  const amount = typeof regFee?.amount === 'number' ? regFee.amount : 1000
+  const deductedAmount = typeof regFee?.deductedAmount === 'number' ? regFee.deductedAmount : 0
+  const remainingToDeduct =
+    status === 'waived' && recoveryMode === 'deduct_from_first_payout'
+      ? Math.max(0, amount - deductedAmount)
+      : 0
+  return {
+    status,
+    recoveryMode,
+    amount,
+    deductedAmount,
+    remainingToDeduct,
+    deductedAt: regFee?.deductedAt ?? null,
+    expiresAt: regFee?.expiresAt ?? null,
+  }
+}
+
 function buildRows(
   allocs: Record<string, any>[],
   paid: Map<string, Record<string, any>>,
   onlyMonth?: string,
   teacherPayoutsMap?: Map<number, any>,
+  teacherRegFeeMap?: Map<number, any>,
 ) {
   const rows: Record<string, any>[] = []
   for (const a of allocs) {
@@ -71,6 +92,7 @@ function buildRows(
     const student = a.student && typeof a.student === 'object' ? a.student : null
     const teacherId = teacher?.id ?? extractRelationId(a.teacher)
     const payoutSettings = (teacherId && teacherPayoutsMap?.get(teacherId)) || teacher?.payoutSettings || null
+    const regFee = (teacherId && teacherRegFeeMap?.get(Number(teacherId))) || teacher?.registrationFee || null
 
     for (const m of monthsFor(a)) {
       if (onlyMonth && m !== onlyMonth) continue
@@ -82,6 +104,7 @@ function buildRows(
         teacherMobile: teacher?.mobile ?? null,
         teacherEmail: teacher?.email ?? null,
         teacherPayoutSettings: payoutSettings,
+        registrationFeeRecovery: computeRegFeeRecovery(regFee),
         studentName: student?.name ?? null,
         studentClass: student?.studentClass ?? null,
         subject: a.subject,
@@ -132,6 +155,7 @@ export async function adminPayoutLedger(payload: Payload, sp: URLSearchParams) {
   const rawTeacherIds = allocs.map((a) => a.teacher?.id ?? extractRelationId(a.teacher)).filter(Boolean) as number[]
   const teacherIds = [...new Set(rawTeacherIds)]
   const teacherPayoutsMap = new Map<number, any>()
+  const teacherRegFeeMap = new Map<number, any>()
 
   if (teacherIds.length > 0) {
     // 1. Fetch TeacherProfiles
@@ -144,10 +168,11 @@ export async function adminPayoutLedger(payload: Payload, sp: URLSearchParams) {
     })
     for (const tp of tProfiles.docs as Record<string, any>[]) {
       if (tp.payoutSettings) teacherPayoutsMap.set(tp.id, tp.payoutSettings)
+      if (tp.registrationFee) teacherRegFeeMap.set(tp.id, tp.registrationFee)
     }
 
-    // 2. For teachers without payoutSettings, query TeacherEnquiries
-    const missing = teacherIds.filter((id) => !teacherPayoutsMap.has(id))
+    // 2. For teachers without payoutSettings or registrationFee, query TeacherEnquiries
+    const missing = teacherIds.filter((id) => !teacherPayoutsMap.has(id) || !teacherRegFeeMap.has(id))
     if (missing.length > 0) {
       const tEnqs = await (payload as any).find({
         collection: 'teacher-enquiries',
@@ -158,12 +183,17 @@ export async function adminPayoutLedger(payload: Payload, sp: URLSearchParams) {
       })
       for (const te of tEnqs.docs as Record<string, any>[]) {
         const profId = extractRelationId(te.teacherProfile)
-        if (profId && te.payoutSettings) teacherPayoutsMap.set(Number(profId), te.payoutSettings)
+        if (profId && te.payoutSettings && !teacherPayoutsMap.has(Number(profId))) {
+          teacherPayoutsMap.set(Number(profId), te.payoutSettings)
+        }
+        if (profId && te.registrationFee && !teacherRegFeeMap.has(Number(profId))) {
+          teacherRegFeeMap.set(Number(profId), te.registrationFee)
+        }
       }
     }
   }
 
-  const rows = buildRows(allocs, paid, month || undefined, teacherPayoutsMap)
+  const rows = buildRows(allocs, paid, month || undefined, teacherPayoutsMap, teacherRegFeeMap)
   return { rows, totals: totals(rows) }
 }
 
@@ -251,11 +281,46 @@ export async function recordPayout(
       }
     }
   }
-  const amount = body.amount === undefined || body.amount === null || body.amount === '' ? a.teacherPayout : Number(body.amount)
+  const teacherProfileId = Number(extractRelationId(a.teacher))
+  const deductRequested = Boolean(body.deductRegistrationFee)
+  let regDeducted = 0
+  let teacherProfileDoc: Record<string, any> | null = null
+  let teacherEnquiryDoc: Record<string, any> | null = null
+
+  if (deductRequested && teacherProfileId) {
+    teacherProfileDoc = (await (payload as any).findByID({
+      collection: 'teacher-profiles',
+      id: teacherProfileId,
+      depth: 0,
+      disableErrors: true,
+      overrideAccess: true,
+    })) as Record<string, any> | null
+    const enqId = extractRelationId(teacherProfileDoc?.teacherEnquiry)
+    if (enqId) {
+      teacherEnquiryDoc = (await (payload as any).findByID({
+        collection: 'teacher-enquiries',
+        id: enqId,
+        depth: 0,
+        disableErrors: true,
+        overrideAccess: true,
+      })) as Record<string, any> | null
+    }
+    const recovery = computeRegFeeRecovery(teacherProfileDoc?.registrationFee || teacherEnquiryDoc?.registrationFee)
+    if (recovery.remainingToDeduct > 0 && typeof a.teacherPayout === 'number' && a.teacherPayout > 0) {
+      regDeducted = Math.min(recovery.remainingToDeduct, a.teacherPayout)
+    }
+  }
+
+  const defaultDue = typeof a.teacherPayout === 'number' ? Math.max(0, a.teacherPayout - regDeducted) : a.teacherPayout
+  const amount = body.amount === undefined || body.amount === null || body.amount === '' ? defaultDue : Number(body.amount)
   if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) throw bad('amount', 'Enter a valid amount (the allocation has no payout set).')
   const paidAt = body.paidAt ? new Date(String(body.paidAt)) : new Date()
   if (Number.isNaN(paidAt.getTime())) throw bad('paidAt', 'Invalid date.')
   const text = (k: string, max: number) => (typeof body[k] === 'string' ? (body[k] as string).trim().slice(0, max) : undefined)
+  const rawNote = text('note', 300)
+  const finalNote = regDeducted > 0
+    ? [rawNote, `1-yr reg fee ₹${regDeducted} deducted`].filter(Boolean).join(' · ').slice(0, 300)
+    : rawNote
 
   const created = await (payload as any).create({
     collection: 'teacher-payouts',
@@ -266,7 +331,7 @@ export async function recordPayout(
       amount,
       paidAt: paidAt.toISOString(),
       reference: text('reference', 120),
-      note: text('note', 300),
+      note: finalNote,
       paymentMethod: (body.paymentMethod as string) || 'upi',
       payoutDetails: body.payoutDetails || null,
       utr: text('utr', 120) || text('reference', 120),
@@ -276,6 +341,90 @@ export async function recordPayout(
     },
     overrideAccess: true,
   })
+
+  // If annual registration fee was deducted from this payout, settle it on Profile & Enquiry (valid 1 year).
+  if (regDeducted > 0 && teacherProfileId) {
+    const baseFee = (teacherProfileDoc?.registrationFee || teacherEnquiryDoc?.registrationFee || {}) as Record<string, any>
+    const totalFee = typeof baseFee.amount === 'number' ? baseFee.amount : 1000
+    const nextDeducted = (typeof baseFee.deductedAmount === 'number' ? baseFee.deductedAmount : 0) + regDeducted
+    const settled = nextDeducted >= totalFee
+    const paidIso = paidAt.toISOString()
+    const expiresAtIso = new Date(paidAt.getTime() + 365 * 86_400_000).toISOString()
+
+    if (teacherProfileDoc) {
+      await (payload as any).update({
+        collection: 'teacher-profiles',
+        id: teacherProfileDoc.id,
+        data: {
+          registrationFee: {
+            ...baseFee,
+            deductedAmount: nextDeducted,
+            deductedAt: paidIso,
+            deductedFromPayoutId: created.id,
+            ...(settled
+              ? {
+                  status: 'paid',
+                  paymentDate: paidIso.slice(0, 10),
+                  expiresAt: expiresAtIso,
+                  transactionRef: `DEDUCTED-PAYOUT-${created.id}`,
+                }
+              : {}),
+          },
+        },
+        overrideAccess: true,
+      }).catch(() => undefined)
+    }
+
+    if (teacherEnquiryDoc) {
+      const enqFee = (teacherEnquiryDoc.registrationFee || {}) as Record<string, any>
+      await (payload as any).update({
+        collection: 'teacher-enquiries',
+        id: teacherEnquiryDoc.id,
+        data: {
+          registrationFee: {
+            ...enqFee,
+            deductedAmount: nextDeducted,
+            deductedAt: paidIso,
+            deductedFromPayoutId: created.id,
+            ...(settled
+              ? {
+                  status: 'paid',
+                  paymentMethod: 'other',
+                  paymentDate: paidIso,
+                  expiresAt: expiresAtIso,
+                  transactionRef: `DEDUCTED-PAYOUT-${created.id}`,
+                }
+              : {}),
+          },
+        },
+        overrideAccess: true,
+        context: { skipMail: true },
+      }).catch(() => undefined)
+    }
+
+    const regPaise = toPaise(regDeducted)
+    await postLedgerEntry(payload, {
+      idempotencyKey: `SYNC:REG_DEDUCT:${created.id}`,
+      transactionDate: paidIso,
+      transactionType: 'teacher_registration_fee',
+      financialCategory: 'revenue',
+      sourceModule: 'registration',
+      collectionMode: 'platform',
+      debitAccountCode: 'PAYABLE_TEACHER',
+      creditAccountCode: 'REV_REGISTRATION',
+      grossAmountPaise: regPaise,
+      directCostPaise: 0,
+      netAmountPaise: regPaise,
+      paymentMethod: 'payout_deduction',
+      paymentStatus: 'settled',
+      referenceId: `REG-DEDUCT-PO-${created.id}`,
+      description: `Annual registration fee (₹${regDeducted}) deducted from teacher payout #${created.id}`,
+      teacherId: teacherProfileId,
+      allocationId,
+      teacherPayoutId: created.id,
+      createdById: admin?.id ?? null,
+    }).catch(() => undefined)
+  }
   // Post immutable ledger entry and update MonthlyCommissionRecords if present
   const amtPaise = toPaise(amount)
   await postLedgerEntry(payload, {

@@ -209,6 +209,16 @@ export const TeacherProfiles: CollectionConfig = {
           type: 'text',
           defaultValue: 'None',
         },
+        {
+          name: 'recoveryMode',
+          label: 'Skipped Fee Recovery Mode',
+          type: 'select',
+          options: ['none', 'deduct_from_first_payout', 'separate_payment'],
+          defaultValue: 'none',
+        },
+        { name: 'deductedAmount', label: 'Deducted Amount (INR)', type: 'number', defaultValue: 0, min: 0 },
+        { name: 'deductedAt', label: 'Deducted At', type: 'date' },
+        { name: 'deductedFromPayoutId', label: 'Deducted From Payout ID', type: 'number' },
       ],
     },
     {

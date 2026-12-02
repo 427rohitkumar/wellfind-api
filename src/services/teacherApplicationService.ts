@@ -135,6 +135,17 @@ export async function serializeOwnApplication(payload: Payload, enquiry: Record<
       transactionRef: fee.transactionRef ?? null,
       submittedAt: fee.submittedAt ?? null,
       paidAt: feeStatus === 'paid' ? fee.paymentDate ?? null : null,
+      recoveryMode: fee.recoveryMode ?? 'none',
+      deductedAmount: typeof fee.deductedAmount === 'number' ? fee.deductedAmount : 0,
+      deductedAt: fee.deductedAt ?? null,
+      remainingToDeduct:
+        feeStatus === 'waived' && fee.recoveryMode === 'deduct_from_first_payout'
+          ? Math.max(
+              0,
+              (typeof fee.amount === 'number' ? fee.amount : REGISTRATION_FEE_INR) -
+                (typeof fee.deductedAmount === 'number' ? fee.deductedAmount : 0),
+            )
+          : 0,
     },
     payments: await listOwnPayments(payload, enquiry.id),
     registration: registrationState(enquiry),

@@ -10,6 +10,7 @@ import * as migration_20261129_154500_teacher_feedbacks from './20261129_154500_
 import * as migration_20261201_083820 from './20261201_083820';
 import * as migration_20261202_123000_tuition_joining_cycle from './20261202_123000_tuition_joining_cycle';
 import * as migration_20261202_130500_tuition_payments from './20261202_130500_tuition_payments';
+import * as migration_20261202_162000_reg_fee_recovery from './20261202_162000_reg_fee_recovery';
 
 export const migrations = [
   {
@@ -71,5 +72,10 @@ export const migrations = [
     up: migration_20261202_130500_tuition_payments.up,
     down: migration_20261202_130500_tuition_payments.down,
     name: '20261202_130500_tuition_payments',
+  },
+  {
+    up: migration_20261202_162000_reg_fee_recovery.up,
+    down: migration_20261202_162000_reg_fee_recovery.down,
+    name: '20261202_162000_reg_fee_recovery',
   },
 ];

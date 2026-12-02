@@ -457,6 +457,20 @@ export const TeacherEnquiries: CollectionConfig = {
         { name: 'expiresAt', label: 'Registration valid until', type: 'date' },
         { name: 'transactionRef', label: 'Transaction reference', type: 'text', maxLength: 200 },
         { name: 'notes', label: 'Notes', type: 'textarea', maxLength: 1000 },
+        {
+          name: 'recoveryMode',
+          label: 'Skipped fee recovery mode',
+          type: 'select',
+          options: [
+            { label: 'None (paid or fully waived)', value: 'none' },
+            { label: 'Deduct from 1st tuition payout', value: 'deduct_from_first_payout' },
+            { label: 'Separate payment', value: 'separate_payment' },
+          ],
+          defaultValue: 'none',
+        },
+        { name: 'deductedAmount', label: 'Deducted amount (INR)', type: 'number', defaultValue: 0, min: 0 },
+        { name: 'deductedAt', label: 'Deducted at', type: 'date' },
+        { name: 'deductedFromPayoutId', label: 'Deducted from payout ID', type: 'number' },
       ],
     },
     {
@@ -865,6 +879,10 @@ export async function syncApprovedTeacherProfile(
           : doc.registrationFee?.status === 'waived' ? 'Waived' : 'Pending',
         expiresAt: doc.registrationFee?.expiresAt || null,
         transactionRef: doc.registrationFee?.transactionRef || 'None',
+        recoveryMode: doc.registrationFee?.recoveryMode || 'none',
+        deductedAmount: typeof doc.registrationFee?.deductedAmount === 'number' ? doc.registrationFee.deductedAmount : 0,
+        deductedAt: doc.registrationFee?.deductedAt || null,
+        deductedFromPayoutId: doc.registrationFee?.deductedFromPayoutId || null,
       },
       kyc: {
         status: 'verified',
