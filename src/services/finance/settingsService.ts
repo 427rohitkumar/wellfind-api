@@ -81,7 +81,7 @@ export async function getFinancialSettings(payload: Payload): Promise<FinancialS
     allowCommissionOverride: doc.allowCommissionOverride ?? true,
     physicalAssessmentFee: Number(doc.physicalAssessmentFee ?? 99),
     onlineAssessmentFee: Number(doc.onlineAssessmentFee ?? 49),
-    physicalTesterSharePercent: Number(doc.physicalTesterSharePercent ?? 50),
+    physicalTesterSharePercent: Number(doc.physicalTesterSharePercent ?? 80),
     onlineTesterSharePercent: Number(doc.onlineTesterSharePercent ?? 20),
     currency: String(doc.currency || 'INR'),
     currencySymbol: String(doc.currencySymbol || '₹'),

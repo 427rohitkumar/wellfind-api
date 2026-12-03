@@ -343,3 +343,44 @@ export async function generateRecurringExpenses(payload: Payload, admin: AuthUse
 
   return { generated }
 }
+
+export async function deleteExpense(payload: Payload, id: number, admin: AuthUserRecord) {
+  const existing = (await (payload as any).findByID({
+    collection: 'business-expenses',
+    id,
+    depth: 0,
+    disableErrors: true,
+    overrideAccess: true,
+  })) as Record<string, any> | null
+  if (!existing) throw new ServiceError('Expense not found.', 404)
+
+  // Remove any linked ledger transaction for this expense
+  const txns = await (payload as any).find({
+    collection: 'financial-transactions',
+    where: {
+      or: [{ idempotencyKey: { equals: `EXP:${id}` } }, { expense: { equals: id } }],
+    },
+    limit: 50,
+    depth: 0,
+    overrideAccess: true,
+  })
+  for (const t of txns.docs || []) {
+    await (payload as any).delete({ collection: 'financial-transactions', id: t.id, overrideAccess: true }).catch(() => undefined)
+  }
+
+  await (payload as any).delete({
+    collection: 'business-expenses',
+    id,
+    overrideAccess: true,
+  })
+
+  await writeFinancialAuditLog(payload, {
+    action: 'expense_deleted',
+    entityType: 'business-expenses',
+    entityId: id,
+    actorId: admin.id,
+    before: { title: existing.title, amountPaise: existing.amountPaise, paymentStatus: existing.paymentStatus },
+  })
+
+  return { deleted: true, id }
+}

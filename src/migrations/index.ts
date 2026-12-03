@@ -12,6 +12,8 @@ import * as migration_20261202_123000_tuition_joining_cycle from './20261202_123
 import * as migration_20261202_130500_tuition_payments from './20261202_130500_tuition_payments';
 import * as migration_20261202_162000_reg_fee_recovery from './20261202_162000_reg_fee_recovery';
 import * as migration_20261202_170000_test_mode_and_test_records from './20261202_170000_test_mode_and_test_records';
+import * as migration_20261203_032000_question_papers_and_assessment_manager from './20261203_032000_question_papers_and_assessment_manager';
+import * as migration_20261203_042500_online_test_link_and_papers from './20261203_042500_online_test_link_and_papers';
 
 export const migrations = [
   {
@@ -83,5 +85,15 @@ export const migrations = [
     up: migration_20261202_170000_test_mode_and_test_records.up,
     down: migration_20261202_170000_test_mode_and_test_records.down,
     name: '20261202_170000_test_mode_and_test_records',
+  },
+  {
+    up: migration_20261203_032000_question_papers_and_assessment_manager.up,
+    down: migration_20261203_032000_question_papers_and_assessment_manager.down,
+    name: '20261203_032000_question_papers_and_assessment_manager',
+  },
+  {
+    up: migration_20261203_042500_online_test_link_and_papers.up,
+    down: migration_20261203_042500_online_test_link_and_papers.down,
+    name: '20261203_042500_online_test_link_and_papers',
   },
 ];

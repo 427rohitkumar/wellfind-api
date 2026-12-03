@@ -78,6 +78,7 @@ export interface Config {
     'student-test-reports': StudentTestReport;
     'student-test-report-shares': StudentTestReportShare;
     'enquiry-tests': EnquiryTest;
+    'question-papers': QuestionPaper;
     'teaching-sessions': TeachingSession;
     'teacher-feedbacks': TeacherFeedback;
     'teacher-payouts': TeacherPayout;
@@ -121,6 +122,7 @@ export interface Config {
     'student-test-reports': StudentTestReportsSelect<false> | StudentTestReportsSelect<true>;
     'student-test-report-shares': StudentTestReportSharesSelect<false> | StudentTestReportSharesSelect<true>;
     'enquiry-tests': EnquiryTestsSelect<false> | EnquiryTestsSelect<true>;
+    'question-papers': QuestionPapersSelect<false> | QuestionPapersSelect<true>;
     'teaching-sessions': TeachingSessionsSelect<false> | TeachingSessionsSelect<true>;
     'teacher-feedbacks': TeacherFeedbacksSelect<false> | TeacherFeedbacksSelect<true>;
     'teacher-payouts': TeacherPayoutsSelect<false> | TeacherPayoutsSelect<true>;
@@ -202,6 +204,7 @@ export interface User {
    */
   role:
     | 'super_admin'
+    | 'assessment_manager'
     | 'course_manager'
     | 'operations_manager'
     | 'student_counselor'
@@ -217,6 +220,7 @@ export interface User {
   roles?:
     | (
         | 'super_admin'
+        | 'assessment_manager'
         | 'course_manager'
         | 'operations_manager'
         | 'student_counselor'
@@ -377,6 +381,10 @@ export interface StudentEnquiry {
    */
   additionalNotes?: string | null;
   /**
+   * Tag this enquiry as a test/demo record so it is excluded from real finance analytics and can be cleared easily.
+   */
+  isTestRecord?: boolean | null;
+  /**
    * Must be true to submit the enquiry.
    */
   agreedToPolicy: boolean;
@@ -438,6 +446,10 @@ export interface Student {
   locality: string;
   customLocality?: string | null;
   fullAddress?: string | null;
+  /**
+   * Tag this student as a test/demo record so it is excluded from real finance analytics and can be cleared easily.
+   */
+  isTestRecord?: boolean | null;
   addressLandmark?: string | null;
   pincode?: string | null;
   addressUpdateToken?: string | null;
@@ -634,6 +646,40 @@ export interface EnquiryTest {
    * Person who conducts a physical test.
    */
   tester?: (number | null) | User;
+  /**
+   * Assigned question paper for this assessment test.
+   */
+  questionPaper?: (number | null) | QuestionPaper;
+  onlineTest?: {
+    token?: string | null;
+    accessPin?: string | null;
+    generatedAt?: string | null;
+    startedAt?: string | null;
+    submittedAt?: string | null;
+    submissionStatus?: ('not_started' | 'in_progress' | 'submitted') | null;
+    answers?:
+      | {
+          [k: string]: unknown;
+        }
+      | unknown[]
+      | string
+      | number
+      | boolean
+      | null;
+    subjectiveMarks?:
+      | {
+          [k: string]: unknown;
+        }
+      | unknown[]
+      | string
+      | number
+      | boolean
+      | null;
+    objectiveScore?: number | null;
+    subjectiveScore?: number | null;
+    totalScore?: number | null;
+    maxScore?: number | null;
+  };
   scheduledAt?: string | null;
   /**
    * Address for a physical test.
@@ -673,6 +719,33 @@ export interface EnquiryTest {
         note?: string | null;
         id?: string | null;
       }[]
+    | null;
+  createdBy?: (number | null) | User;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "question-papers".
+ */
+export interface QuestionPaper {
+  id: number;
+  code: string;
+  title: string;
+  studentClass: string;
+  mode: 'both' | 'physical' | 'digital';
+  status: 'draft' | 'published' | 'archived';
+  durationMinutes?: number | null;
+  totalMarks?: number | null;
+  instructions?: string | null;
+  sections:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
     | null;
   createdBy?: (number | null) | User;
   updatedAt: string;
@@ -738,6 +811,10 @@ export interface TeacherAllocation {
   teacherPayout?: number | null;
   collectionMode?: ('platform' | 'direct_to_teacher' | 'hybrid') | null;
   effectiveStartDate?: string | null;
+  joiningConfirmedByTeacher?: boolean | null;
+  joiningConfirmedAt?: string | null;
+  joiningSetBy?: (number | null) | User;
+  joiningNotes?: string | null;
   effectiveEndDate?: string | null;
   pausedAt?: string | null;
   replacedFromAllocation?: (number | null) | TeacherAllocation;
@@ -815,7 +892,16 @@ export interface TeacherProfile {
     paymentDate?: string | null;
     expiresAt?: string | null;
     transactionRef?: string | null;
+    recoveryMode?: ('none' | 'deduct_from_first_payout' | 'separate_payment') | null;
+    deductedAmount?: number | null;
+    deductedAt?: string | null;
+    deductedFromPayoutId?: number | null;
+    isTestModePayment?: boolean | null;
   };
+  /**
+   * Tag this teacher as a test/demo record so it is excluded from real finance analytics and can be cleared easily.
+   */
+  isTestRecord?: boolean | null;
   kyc?: {
     status?: ('verified' | 'under_review' | 'pending' | 'rejected') | null;
     aadhaarStatus?: string | null;
@@ -959,7 +1045,16 @@ export interface TeacherEnquiry {
     expiresAt?: string | null;
     transactionRef?: string | null;
     notes?: string | null;
+    recoveryMode?: ('none' | 'deduct_from_first_payout' | 'separate_payment') | null;
+    deductedAmount?: number | null;
+    deductedAt?: string | null;
+    deductedFromPayoutId?: number | null;
+    isTestModePayment?: boolean | null;
   };
+  /**
+   * Tag this teacher enquiry as a test/demo record so it is excluded from real finance analytics and can be cleared easily.
+   */
+  isTestRecord?: boolean | null;
   /**
    * Dashboard login created for this applicant when shortlisted.
    */
@@ -1414,6 +1509,15 @@ export interface Payment {
   teacherEnquiry?: (number | null) | TeacherEnquiry;
   enquiryTest?: (number | null) | EnquiryTest;
   allocation?: (number | null) | TeacherAllocation;
+  paymentToken?: string | null;
+  billingMonth?: string | null;
+  collectionChannel?: ('razorpay_link' | 'cash' | 'direct_qr' | 'other') | null;
+  collectedByRole?: ('admin' | 'teacher' | 'parent_direct' | 'system') | null;
+  collectedByName?: string | null;
+  referenceNumber?: string | null;
+  verifiedBy?: (number | null) | User;
+  verifiedAt?: string | null;
+  notes?: string | null;
   description?: string | null;
   paidAt?: string | null;
   failureReason?: string | null;
@@ -1739,6 +1843,10 @@ export interface PayloadLockedDocument {
         value: number | EnquiryTest;
       } | null)
     | ({
+        relationTo: 'question-papers';
+        value: number | QuestionPaper;
+      } | null)
+    | ({
         relationTo: 'teaching-sessions';
         value: number | TeachingSession;
       } | null)
@@ -1987,6 +2095,7 @@ export interface StudentEnquiriesSelect<T extends boolean = true> {
   inquiryIntent?: T;
   preferredTestMode?: T;
   additionalNotes?: T;
+  isTestRecord?: T;
   agreedToPolicy?: T;
   markAsRead?: T;
   enquiryStatus?: T;
@@ -2023,6 +2132,7 @@ export interface StudentsSelect<T extends boolean = true> {
   locality?: T;
   customLocality?: T;
   fullAddress?: T;
+  isTestRecord?: T;
   addressLandmark?: T;
   pincode?: T;
   addressUpdateToken?: T;
@@ -2196,6 +2306,23 @@ export interface EnquiryTestsSelect<T extends boolean = true> {
   testerPayoutReference?: T;
   rateSnapshot?: T;
   tester?: T;
+  questionPaper?: T;
+  onlineTest?:
+    | T
+    | {
+        token?: T;
+        accessPin?: T;
+        generatedAt?: T;
+        startedAt?: T;
+        submittedAt?: T;
+        submissionStatus?: T;
+        answers?: T;
+        subjectiveMarks?: T;
+        objectiveScore?: T;
+        subjectiveScore?: T;
+        totalScore?: T;
+        maxScore?: T;
+      };
   scheduledAt?: T;
   venue?: T;
   schedulingNote?: T;
@@ -2229,6 +2356,24 @@ export interface EnquiryTestsSelect<T extends boolean = true> {
         note?: T;
         id?: T;
       };
+  createdBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "question-papers_select".
+ */
+export interface QuestionPapersSelect<T extends boolean = true> {
+  code?: T;
+  title?: T;
+  studentClass?: T;
+  mode?: T;
+  status?: T;
+  durationMinutes?: T;
+  totalMarks?: T;
+  instructions?: T;
+  sections?: T;
   createdBy?: T;
   updatedAt?: T;
   createdAt?: T;
@@ -2451,7 +2596,13 @@ export interface TeacherEnquiriesSelect<T extends boolean = true> {
         expiresAt?: T;
         transactionRef?: T;
         notes?: T;
+        recoveryMode?: T;
+        deductedAmount?: T;
+        deductedAt?: T;
+        deductedFromPayoutId?: T;
+        isTestModePayment?: T;
       };
+  isTestRecord?: T;
   teacherUser?: T;
   accountCreatedAt?: T;
   credentialsEmailStatus?: T;
@@ -2561,6 +2712,10 @@ export interface TeacherAllocationsSelect<T extends boolean = true> {
   teacherPayout?: T;
   collectionMode?: T;
   effectiveStartDate?: T;
+  joiningConfirmedByTeacher?: T;
+  joiningConfirmedAt?: T;
+  joiningSetBy?: T;
+  joiningNotes?: T;
   effectiveEndDate?: T;
   pausedAt?: T;
   replacedFromAllocation?: T;
@@ -2647,7 +2802,13 @@ export interface TeacherProfilesSelect<T extends boolean = true> {
         paymentDate?: T;
         expiresAt?: T;
         transactionRef?: T;
+        recoveryMode?: T;
+        deductedAmount?: T;
+        deductedAt?: T;
+        deductedFromPayoutId?: T;
+        isTestModePayment?: T;
       };
+  isTestRecord?: T;
   kyc?:
     | T
     | {
@@ -2720,6 +2881,15 @@ export interface PaymentsSelect<T extends boolean = true> {
   teacherEnquiry?: T;
   enquiryTest?: T;
   allocation?: T;
+  paymentToken?: T;
+  billingMonth?: T;
+  collectionChannel?: T;
+  collectedByRole?: T;
+  collectedByName?: T;
+  referenceNumber?: T;
+  verifiedBy?: T;
+  verifiedAt?: T;
+  notes?: T;
   description?: T;
   paidAt?: T;
   failureReason?: T;
@@ -2982,7 +3152,8 @@ export interface FinancialSetting {
     'today' | 'yesterday' | 'last_7_days' | 'last_30_days' | 'this_month' | 'last_month' | 'this_quarter' | 'this_year';
   paymentCollectionMode: 'platform' | 'direct_to_teacher' | 'hybrid';
   revenueRecognitionPolicy: 'accrual_on_active' | 'cash_on_collection';
-  prorationPolicy: 'calendar_days' | 'exact_30_days' | 'no_proration';
+  prorationPolicy:
+    'anniversary_date' | 'calendar_days' | 'exact_30_days' | 'calendar_full_carryforward' | 'no_proration';
   payoutConfig?: {
     defaultPayoutMethod?: ('upi' | 'bank_transfer' | 'razorpay') | null;
     payoutDayOfMonth?: number | null;

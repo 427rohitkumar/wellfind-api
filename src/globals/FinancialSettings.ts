@@ -66,7 +66,7 @@ export const FinancialSettings: GlobalConfig = {
     // Assessment pricing & tester shares (historical rates are snapshotted per transaction)
     { name: 'physicalAssessmentFee', type: 'number', required: true, defaultValue: 99, min: 0 },
     { name: 'onlineAssessmentFee', type: 'number', required: true, defaultValue: 49, min: 0 },
-    { name: 'physicalTesterSharePercent', type: 'number', required: true, defaultValue: 50, min: 0, max: 100 },
+    { name: 'physicalTesterSharePercent', type: 'number', required: true, defaultValue: 80, min: 0, max: 100 },
     { name: 'onlineTesterSharePercent', type: 'number', required: true, defaultValue: 20, min: 0, max: 100 },
 
     // Accounting & locale

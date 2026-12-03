@@ -57,15 +57,97 @@ function serializeReport(report: Record<string, any>) {
   }
 }
 
+function computeTestShare(doc: Record<string, any>) {
+  const mode = doc.mode === 'physical' ? 'physical' : 'digital'
+  const feeRupees = Number(doc.fee ?? (mode === 'physical' ? 99 : 49))
+  const defaultPct = mode === 'physical' ? 80 : 20
+  const sharePct = typeof doc.testerSharePercent === 'number' ? doc.testerSharePercent : defaultPct
+  const feePaise = toPaise(feeRupees)
+  const testerPayoutPaise =
+    typeof doc.testerPayoutPaise === 'number' ? doc.testerPayoutPaise : Math.round((feePaise * sharePct) / 100)
+  const wellfindSharePaise =
+    typeof doc.wellfindSharePaise === 'number' ? doc.wellfindSharePaise : Math.max(0, feePaise - testerPayoutPaise)
+  return {
+    testerSharePercent: sharePct,
+    testerPayoutPaise,
+    teacherEarning: Number((testerPayoutPaise / 100).toFixed(2)),
+    wellfindSharePaise,
+    wellfindEarning: Number((wellfindSharePaise / 100).toFixed(2)),
+    testerPayoutStatus: doc.testerPayoutStatus ?? 'pending',
+    testerPayoutPaidAt: doc.testerPayoutPaidAt ?? null,
+    testerPayoutReference: doc.testerPayoutReference ?? null,
+    earningCredited: doc.status === 'report_ready',
+  }
+}
+
+function serializeQuestionPaperDoc(qp: Record<string, any> | null, stripKeys = false) {
+  if (!qp || typeof qp !== 'object') return null
+  const sections = Array.isArray(qp.sections)
+    ? qp.sections.map((s: any) => ({
+        category: s.category,
+        title: s.title,
+        instructions: s.instructions || '',
+        questions: Array.isArray(s.questions)
+          ? s.questions.map((q: any) => ({
+              prompt: q.prompt,
+              marks: Number(q.marks ?? 1),
+              questionType: q.questionType || 'objective',
+              subType: q.subType || q.pattern || 'mcq',
+              options: Array.isArray(q.options) ? q.options : [],
+              answerLines: Number(q.answerLines || 4),
+              ...(stripKeys
+                ? {}
+                : {
+                    correctOptions: Array.isArray(q.correctOptions) ? q.correctOptions : [],
+                    rubric: q.rubric || q.answerKey || '',
+                  }),
+            }))
+          : [],
+      }))
+    : []
+  return {
+    id: qp.id,
+    code: qp.code,
+    title: qp.title,
+    studentClass: qp.studentClass,
+    mode: qp.mode,
+    durationMinutes: Number(qp.durationMinutes || 45),
+    totalMarks: Number(qp.totalMarks || 100),
+    instructions: qp.instructions || '',
+    sections,
+  }
+}
+
 export function serializeTest(doc: Record<string, any>) {
   const enquiry = doc.studentEnquiry && typeof doc.studentEnquiry === 'object' ? doc.studentEnquiry : null
   const tester = doc.tester && typeof doc.tester === 'object' ? doc.tester : null
+  const qpObj = doc.questionPaper && typeof doc.questionPaper === 'object' ? doc.questionPaper : null
   const report = (doc.report ?? {}) as Record<string, any>
+  const ot = (doc.onlineTest ?? {}) as Record<string, any>
+  const share = computeTestShare(doc)
   return {
     id: doc.id,
     mode: doc.mode,
     fee: doc.fee,
     status: doc.status,
+    ...share,
+    questionPaperId: extractRelationId(doc.questionPaper),
+    questionPaper: serializeQuestionPaperDoc(qpObj, false),
+    onlineTest: {
+      hasLink: Boolean(ot.token),
+      token: ot.token ?? null,
+      accessPin: ot.accessPin ?? null,
+      generatedAt: ot.generatedAt ?? null,
+      startedAt: ot.startedAt ?? null,
+      submittedAt: ot.submittedAt ?? null,
+      submissionStatus: ot.submissionStatus ?? 'not_started',
+      answers: ot.answers ?? null,
+      subjectiveMarks: ot.subjectiveMarks ?? null,
+      objectiveScore: ot.objectiveScore ?? null,
+      subjectiveScore: ot.subjectiveScore ?? null,
+      totalScore: ot.totalScore ?? null,
+      maxScore: ot.maxScore ?? null,
+    },
     payment: {
       status: doc.payment?.status ?? 'pending',
       paidAt: doc.payment?.paidAt ?? null,
@@ -336,9 +418,20 @@ export async function updateTest(payload: Payload, id: number, body: Record<stri
       if (!tid) throw bad('tester', 'tester must be a user id.')
       const user = await (payload as any).findByID({ collection: 'users', id: tid, depth: 0, disableErrors: true, overrideAccess: true })
       if (!user || user.status !== 'active') throw bad('tester', 'The tester must be an active user.')
-      if (nextMode === 'physical' && user.role !== 'teacher') throw bad('tester', 'A physical test is taken by a teacher. Choose a teacher account.')
+      if (user.role !== 'teacher') throw bad('tester', 'Choose an active teacher account to conduct this test.')
       data.tester = tid
       events.push(note('tester_assigned', admin, user.email))
+    }
+  }
+  if (body.questionPaper !== undefined) {
+    if (body.questionPaper === null || body.questionPaper === '') {
+      data.questionPaper = null
+    } else {
+      const qpId = typeof body.questionPaper === 'number' ? body.questionPaper : parsePositiveIntId(String(body.questionPaper))
+      if (!qpId) throw bad('questionPaper', 'Invalid question paper ID.')
+      const qp = await (payload as any).findByID({ collection: 'question-papers', id: qpId, depth: 0, disableErrors: true, overrideAccess: true })
+      if (!qp) throw bad('questionPaper', 'Question paper not found.')
+      data.questionPaper = qpId
     }
   }
   if (body.scheduledAt !== undefined) {
@@ -351,6 +444,17 @@ export async function updateTest(payload: Payload, id: number, body: Record<stri
       if (typeof body[k] !== 'string' || (body[k] as string).length > (k === 'venue' ? 500 : 1000)) throw bad(k, `${k} is too long.`)
       data[k] = (body[k] as string).trim()
     }
+  }
+  if (body.testerSharePercent !== undefined && body.testerSharePercent !== null && body.testerSharePercent !== '') {
+    const pct = Number(body.testerSharePercent)
+    if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
+      throw bad('testerSharePercent', 'Commission percentage must be between 0 and 100.')
+    }
+    const feePaise = toPaise(Number(doc.fee ?? (nextMode === 'physical' ? 99 : 49)))
+    const testerPayoutPaise = Math.round((feePaise * pct) / 100)
+    data.testerSharePercent = pct
+    data.testerPayoutPaise = testerPayoutPaise
+    data.wellfindSharePaise = Math.max(0, feePaise - testerPayoutPaise)
   }
   if (body.report !== undefined) data.report = parseReport(body.report, doc.report ?? {})
 
@@ -409,10 +513,27 @@ function serializeForTester(doc: Record<string, any>) {
   const t = serializeTest(doc)
   const open = t.status !== 'report_ready'
   const s = t.student
+  const hideOnlineQuestions = t.mode === 'digital' && t.onlineTest?.submissionStatus !== 'submitted'
+  const questionPaper = t.questionPaper
+    ? hideOnlineQuestions
+      ? { ...t.questionPaper, sections: [] }
+      : t.questionPaper
+    : null
   return {
     id: t.id,
     mode: t.mode,
+    fee: t.fee,
     status: t.status,
+    testerSharePercent: t.testerSharePercent,
+    testerPayoutPaise: t.testerPayoutPaise,
+    teacherEarning: t.teacherEarning,
+    testerPayoutStatus: t.testerPayoutStatus,
+    testerPayoutPaidAt: t.testerPayoutPaidAt,
+    testerPayoutReference: t.testerPayoutReference,
+    earningCredited: t.earningCredited,
+    questionPaperId: t.questionPaperId,
+    questionPaper,
+    onlineTest: t.onlineTest,
     scheduledAt: t.scheduledAt,
     venue: t.venue,
     schedulingNote: t.schedulingNote,
@@ -755,4 +876,320 @@ export async function handleEnquiryTestWebhookEvent(
     }
   }
   return true
+}
+
+/* -------------------- Teacher Online Link & Evaluation -------------------- */
+
+const normalizePhone10 = (v: unknown): string => {
+  const digits = String(v ?? '').replace(/\D/g, '')
+  return digits.length >= 10 ? digits.slice(-10) : digits
+}
+
+/** Allocated teacher generates a secure 48-char link + 4-digit PIN for an online test. */
+export async function generateTesterOnlineLink(
+  payload: Payload,
+  user: AuthUserRecord,
+  id: number,
+  request?: Request,
+) {
+  const doc = await ownTest(payload, user, id)
+  if (doc.mode !== 'digital') {
+    throw new ServiceError('Online test link can only be generated for Online (Digital) tests.', 400)
+  }
+  if (!extractRelationId(doc.questionPaper)) {
+    throw new ServiceError('No question paper is assigned to this test yet. Ask admin to assign a question paper first.', 400)
+  }
+
+  const ot = (doc.onlineTest ?? {}) as Record<string, any>
+  const token = ot.token || randomBytes(24).toString('hex')
+  const accessPin = ot.accessPin || String(Math.floor(1000 + Math.random() * 9000))
+  const generatedAt = ot.generatedAt || new Date().toISOString()
+
+  if (!ot.token || !ot.accessPin) {
+    await (payload as any).update({
+      collection: 'enquiry-tests',
+      id,
+      data: {
+        onlineTest: {
+          ...ot,
+          token,
+          accessPin,
+          generatedAt,
+          submissionStatus: ot.submissionStatus || 'not_started',
+        },
+        history: [...(Array.isArray(doc.history) ? doc.history : []), note('online_link_generated', user, 'Generated by teacher')],
+      },
+      overrideAccess: true,
+    })
+  }
+
+  const enquiry = doc.studentEnquiry && typeof doc.studentEnquiry === 'object' ? doc.studentEnquiry : null
+  return {
+    token,
+    accessPin,
+    testUrl: `${getPublicWebBaseUrl(request)}/test/${token}`,
+    studentPhone: enquiry?.phoneNumber ?? null,
+    studentName: enquiry?.name ?? null,
+  }
+}
+
+async function loadTestByOnlineToken(payload: Payload, token: string) {
+  const clean = String(token || '').trim()
+  if (!/^[a-f0-9]{16,64}$/i.test(clean)) throw new ServiceError('Invalid online test link.', 400)
+  const res = await (payload as any).find({
+    collection: 'enquiry-tests',
+    where: { 'onlineTest.token': { equals: clean } },
+    limit: 1,
+    depth: 1,
+    overrideAccess: true,
+  })
+  const doc = res.docs?.[0] as Record<string, any> | undefined
+  if (!doc) throw new ServiceError('Online test link not found or expired.', 404)
+  return doc
+}
+
+async function verifyStudentCredentials(doc: Record<string, any>, phone: unknown, pin: unknown) {
+  const enquiry = doc.studentEnquiry && typeof doc.studentEnquiry === 'object' ? doc.studentEnquiry : null
+  const expectedPhone = normalizePhone10(enquiry?.phoneNumber)
+  const givenPhone = normalizePhone10(phone)
+  if (!expectedPhone || givenPhone !== expectedPhone) {
+    throw new ServiceError('Registered mobile number does not match this student enquiry.', 403)
+  }
+  const expectedPin = String(doc.onlineTest?.accessPin || '').trim()
+  const givenPin = String(pin || '').trim()
+  if (!expectedPin || givenPin !== expectedPin) {
+    throw new ServiceError('Invalid 4-digit access PIN.', 403)
+  }
+}
+
+/** Public student verification: checks registered mobile + 4-digit PIN and returns question paper WITHOUT answer keys. */
+export async function verifyPublicOnlineTest(
+  payload: Payload,
+  token: string,
+  phone: unknown,
+  pin: unknown,
+) {
+  const doc = await loadTestByOnlineToken(payload, token)
+  if (doc.status === 'cancelled') throw new ServiceError('This test has been cancelled.', 400)
+  await verifyStudentCredentials(doc, phone, pin)
+
+  const qpId = extractRelationId(doc.questionPaper)
+  if (!qpId) throw new ServiceError('Question paper is not attached to this test.', 400)
+  const qpDoc = await (payload as any).findByID({
+    collection: 'question-papers',
+    id: qpId,
+    depth: 0,
+    disableErrors: true,
+    overrideAccess: true,
+  })
+  if (!qpDoc) throw new ServiceError('Question paper not found.', 404)
+
+  const ot = (doc.onlineTest ?? {}) as Record<string, any>
+  if ((ot.submissionStatus || 'not_started') === 'not_started') {
+    await (payload as any).update({
+      collection: 'enquiry-tests',
+      id: doc.id,
+      data: {
+        onlineTest: {
+          ...ot,
+          startedAt: new Date().toISOString(),
+          submissionStatus: 'in_progress',
+        },
+      },
+      overrideAccess: true,
+    })
+  }
+
+  const enquiry = doc.studentEnquiry && typeof doc.studentEnquiry === 'object' ? doc.studentEnquiry : null
+  return {
+    test: {
+      id: doc.id,
+      mode: doc.mode,
+      studentName: enquiry?.name ?? 'Student',
+      studentClass: enquiry?.studentClass ?? '',
+      submissionStatus: ot.submissionStatus === 'submitted' ? 'submitted' : 'in_progress',
+      submittedAt: ot.submittedAt ?? null,
+      objectiveScore: ot.objectiveScore ?? null,
+      totalScore: ot.totalScore ?? null,
+      maxScore: ot.maxScore ?? null,
+    },
+    paper: serializeQuestionPaperDoc(qpDoc, true),
+  }
+}
+
+/** Public student submission: immutable once submitted; auto-grades Objective questions server-side. */
+export async function submitPublicOnlineTest(
+  payload: Payload,
+  token: string,
+  phone: unknown,
+  pin: unknown,
+  answersInput: unknown,
+) {
+  const doc = await loadTestByOnlineToken(payload, token)
+  await verifyStudentCredentials(doc, phone, pin)
+
+  const ot = (doc.onlineTest ?? {}) as Record<string, any>
+  if (ot.submissionStatus === 'submitted') {
+    throw new ServiceError('This test has already been submitted and is locked.', 409)
+  }
+
+  const qpId = extractRelationId(doc.questionPaper)
+  if (!qpId) throw new ServiceError('Question paper not found.', 404)
+  const qpDoc = await (payload as any).findByID({
+    collection: 'question-papers',
+    id: qpId,
+    depth: 0,
+    disableErrors: true,
+    overrideAccess: true,
+  })
+  if (!qpDoc) throw new ServiceError('Question paper not found.', 404)
+
+  const answers = answersInput && typeof answersInput === 'object' && !Array.isArray(answersInput)
+    ? (answersInput as Record<string, any>)
+    : {}
+
+  let objectiveScore = 0
+  let maxScore = 0
+  let hasSubjective = false
+
+  const sections = Array.isArray(qpDoc.sections) ? qpDoc.sections : []
+  sections.forEach((sec: any, sIdx: number) => {
+    const qs = Array.isArray(sec?.questions) ? sec.questions : []
+    qs.forEach((q: any, qIdx: number) => {
+      const marks = Math.max(0, Number(q?.marks || 0))
+      maxScore += marks
+      const isSubj =
+        q?.questionType === 'subjective' ||
+        ['short_answer', 'long_answer', 'practical'].includes(q?.subType || q?.pattern)
+      if (isSubj) {
+        hasSubjective = true
+        return
+      }
+      const key = `${sIdx}_${qIdx}`
+      const given = answers[key]
+      const expected = Array.isArray(q?.correctOptions) ? [...q.correctOptions].map(Number).sort() : []
+      if (expected.length === 0) return
+      const givenArr = Array.isArray(given)
+        ? given.map(Number).filter((n) => Number.isInteger(n)).sort()
+        : Number.isInteger(Number(given)) && given !== '' && given !== null && given !== undefined
+          ? [Number(given)]
+          : []
+      if (givenArr.length === expected.length && givenArr.every((v, i) => v === expected[i])) {
+        objectiveScore += marks
+      }
+    })
+  })
+
+  const nowIso = new Date().toISOString()
+  await (payload as any).update({
+    collection: 'enquiry-tests',
+    id: doc.id,
+    data: {
+      status: 'conducted',
+      conductedAt: doc.conductedAt || nowIso,
+      onlineTest: {
+        ...ot,
+        submittedAt: nowIso,
+        submissionStatus: 'submitted',
+        answers,
+        objectiveScore,
+        subjectiveScore: hasSubjective ? null : 0,
+        totalScore: hasSubjective ? null : objectiveScore,
+        maxScore,
+      },
+      history: [...(Array.isArray(doc.history) ? doc.history : []), { type: 'online_submitted', at: nowIso, note: `Submitted by student (Objective: ${objectiveScore}/${maxScore})` }],
+    },
+    overrideAccess: true,
+  })
+
+  return {
+    submitted: true,
+    submittedAt: nowIso,
+    objectiveScore,
+    maxScore,
+    hasSubjective,
+  }
+}
+
+/**
+ * Teacher evaluates a submitted online test:
+ * - Student's submitted answers & objective MCQ marks are strictly READ-ONLY.
+ * - Teacher can only enter marks for Subjective questions (or directly finalize if Objective-only).
+ */
+export async function evaluateTesterOnlineSubmission(
+  payload: Payload,
+  user: AuthUserRecord,
+  id: number,
+  body: Record<string, unknown>,
+) {
+  const doc = await ownTest(payload, user, id)
+  if (doc.status === 'report_ready') {
+    throw new ServiceError('This test report is already finalized and locked.', 409)
+  }
+  const ot = (doc.onlineTest ?? {}) as Record<string, any>
+  if (ot.submissionStatus !== 'submitted') {
+    throw new ServiceError('Student has not submitted the online test yet.', 400)
+  }
+
+  const qpId = extractRelationId(doc.questionPaper)
+  const qpDoc = qpId
+    ? await (payload as any).findByID({ collection: 'question-papers', id: qpId, depth: 0, disableErrors: true, overrideAccess: true })
+    : null
+
+  const rawMarks = body.subjectiveMarks && typeof body.subjectiveMarks === 'object'
+    ? (body.subjectiveMarks as Record<string, unknown>)
+    : {}
+  const subjectiveMarks: Record<string, number> = {}
+  let subjectiveScore = 0
+
+  if (qpDoc && Array.isArray(qpDoc.sections)) {
+    qpDoc.sections.forEach((sec: any, sIdx: number) => {
+      const qs = Array.isArray(sec?.questions) ? sec.questions : []
+      qs.forEach((q: any, qIdx: number) => {
+        const isSubj =
+          q?.questionType === 'subjective' ||
+          ['short_answer', 'long_answer', 'practical'].includes(q?.subType || q?.pattern)
+        if (!isSubj) return
+        const key = `${sIdx}_${qIdx}`
+        const maxQ = Math.max(0, Number(q?.marks || 0))
+        const val = Number(rawMarks[key] ?? ot.subjectiveMarks?.[key] ?? 0)
+        const clamped = Number.isFinite(val) ? Math.max(0, Math.min(maxQ, val)) : 0
+        subjectiveMarks[key] = clamped
+        subjectiveScore += clamped
+      })
+    })
+  }
+
+  const objectiveScore = Number(ot.objectiveScore || 0)
+  const totalScore = Number((objectiveScore + subjectiveScore).toFixed(2))
+  const finalize = body.submit === true
+  const baseReport = (doc.report ?? {}) as Record<string, any>
+  const parsedReport = body.report !== undefined ? parseReport(body.report, baseReport) : baseReport
+  const nextStatus: TestStatus = finalize ? 'report_ready' : 'conducted'
+
+  await (payload as any).update({
+    collection: 'enquiry-tests',
+    id,
+    data: {
+      status: nextStatus,
+      report: finalize ? finishedReport(parsedReport) : parsedReport,
+      onlineTest: {
+        ...ot,
+        subjectiveMarks,
+        subjectiveScore,
+        totalScore,
+      },
+      ...(finalize
+        ? {
+            history: [
+              ...(Array.isArray(doc.history) ? doc.history : []),
+              note('report_ready', user, `Online test evaluated (${totalScore}/${ot.maxScore || 100})`),
+            ],
+          }
+        : {}),
+    },
+    overrideAccess: true,
+  })
+
+  return serializeForTester(await load(payload, id))
 }

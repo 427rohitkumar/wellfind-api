@@ -24,6 +24,7 @@ export const MODULES = [
   'analytics',
   'users',
   'courses',
+  'question_papers',
 ] as const
 export type Module = (typeof MODULES)[number]
 export type Level = 'read' | 'write'
@@ -42,9 +43,11 @@ export const MODULE_LABELS: Record<Module, string> = {
   analytics: 'Google Analytics',
   users: 'User management',
   courses: 'Course Management',
+  question_papers: 'Question Papers',
 }
 
 export const STAFF_ROLES = [
+  'assessment_manager',
   'course_manager',
   'operations_manager',
   'student_counselor',
@@ -58,6 +61,11 @@ export type StaffRole = (typeof STAFF_ROLES)[number]
 type Grants = Partial<Record<Module, Level>>
 
 export const ROLE_DEFINITIONS: Record<StaffRole, { label: string; summary: string; grants: Grants }> = {
+  assessment_manager: {
+    label: 'Assessment Manager',
+    summary: 'Creates and manages class-wise & code-wise assessment question papers (Psychology, Interest, Creativity, Academic). Dedicated workspace.',
+    grants: { dashboard: 'write', question_papers: 'write', tests: 'read' },
+  },
   course_manager: {
     label: 'Course Manager',
     summary: 'Manages online courses, roadmaps, curriculum categories, video materials, quizzes and course analytics. Dedicated studio workspace.',
@@ -142,6 +150,7 @@ export function moduleForPath(pathname: string): Module | Module[] {
   if (starts('/api/business-finance')) return 'business_finance'
   if (starts('/api/admin/payments')) return 'payments'
   if (starts('/api/admin/mail')) return 'mail'
+  if (starts('/api/admin/question-papers')) return ['question_papers', 'tests']
   if (starts('/api/admin/enquiry-tests')) return 'tests'
   if (starts('/api/admin/academic-tests')) return 'tests'
   if (starts('/api/admin/student-enquiries')) return 'student_inquiries'

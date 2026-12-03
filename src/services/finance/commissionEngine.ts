@@ -168,6 +168,7 @@ export async function generateMonthlyCommissionRecords(
   })
 
   let createdCount = 0
+  let updatedCount = 0
   let skippedCount = 0
 
   await runTx(payload, admin, async (txReq) => {
@@ -205,10 +206,6 @@ export async function generateMonthlyCommissionRecords(
         overrideAccess: true,
         req: txReq,
       })
-      if (existing.docs.length > 0) {
-        skippedCount += 1
-        continue
-      }
 
       const agreement = await syncAgreementForAllocation(payload, alloc, admin, undefined, txReq)
       const fullFeePaise = agreement ? Number(agreement.parentMonthlyFeePaise) : toPaise(alloc.monthlyFee)
@@ -219,6 +216,41 @@ export async function generateMonthlyCommissionRecords(
       const parentFeePaise = Math.round(fullFeePaise * proration.prorationFactor)
       const teacherPayablePaise = Math.round(fullPayoutPaise * proration.prorationFactor)
       const split = calcCommissionFromFeeAndPayout(parentFeePaise, teacherPayablePaise)
+
+      if (existing.docs.length > 0) {
+        const existingDoc = existing.docs[0] as Record<string, any>
+        const isUnsettled =
+          existingDoc.payoutStatus === 'pending' &&
+          Number(existingDoc.paidAmountPaise || 0) === 0 &&
+          Number(existingDoc.collectedAmountPaise || 0) === 0
+        const termsChanged =
+          Number(existingDoc.prorationFactor) !== proration.prorationFactor ||
+          Number(existingDoc.parentFeePaise) !== split.parentFeePaise ||
+          Number(existingDoc.teacherPayablePaise) !== split.teacherPayoutPaise ||
+          Number(existingDoc.commissionPaise) !== split.commissionPaise
+
+        if (isUnsettled && termsChanged) {
+          await (payload as any).update({
+            collection: 'monthly-commission-records',
+            id: existingDoc.id,
+            data: {
+              activeDays: proration.activeDays,
+              totalDaysInMonth: proration.totalDaysInMonth,
+              prorationFactor: proration.prorationFactor,
+              parentFeePaise: split.parentFeePaise,
+              teacherPayablePaise: split.teacherPayoutPaise,
+              commissionPaise: split.commissionPaise,
+              commissionPercent: split.commissionPercent,
+            },
+            overrideAccess: true,
+            req: txReq,
+          })
+          updatedCount += 1
+        } else {
+          skippedCount += 1
+        }
+        continue
+      }
       const collectionMode = (alloc.collectionMode || settings.paymentCollectionMode || 'hybrid') as
         | 'platform'
         | 'direct_to_teacher'
@@ -301,7 +333,7 @@ export async function generateMonthlyCommissionRecords(
     }
   })
 
-  return { periodMonth, createdCount, skippedCount }
+  return { periodMonth, createdCount, updatedCount, skippedCount }
 }
 
 /**

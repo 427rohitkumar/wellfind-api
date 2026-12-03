@@ -35,7 +35,39 @@ export async function GET(
       return Response.json({ error: 'Teacher profile not found.' }, { status: 404 })
     }
 
-    return Response.json(doc)
+    const enqId =
+      typeof doc.teacherEnquiry === 'object' && doc.teacherEnquiry !== null
+        ? (doc.teacherEnquiry as { id?: number | string }).id
+        : doc.teacherEnquiry
+    let registrationPaymentMeta: Record<string, unknown> | null = null
+    if (enqId) {
+      const payRes = await payload.find({
+        collection: 'payments',
+        where: {
+          and: [
+            { teacherEnquiry: { equals: enqId } },
+            { category: { equals: 'teacher_registration' } },
+            { status: { equals: 'paid' } },
+          ],
+        },
+        sort: '-paidAt',
+        limit: 1,
+        depth: 0,
+        overrideAccess: true,
+      })
+      const p = payRes.docs?.[0] as unknown as Record<string, unknown> | undefined
+      if (p) {
+        registrationPaymentMeta = {
+          mode: p.mode || 'live',
+          gateway: p.gateway || 'razorpay',
+          method: p.method || null,
+          razorpayPaymentId: p.razorpayPaymentId || null,
+          paidAt: p.paidAt || null,
+        }
+      }
+    }
+
+    return Response.json({ ...doc, registrationPaymentMeta })
   } catch (err: unknown) {
     return Response.json(
       { error: err instanceof Error ? err.message : 'Failed to retrieve teacher profile.' },

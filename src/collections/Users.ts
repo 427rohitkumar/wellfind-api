@@ -130,6 +130,7 @@ export const Users: CollectionConfig = {
       type: 'select',
       options: [
         'super_admin',
+        'assessment_manager',
         'course_manager',
         'operations_manager',
         'student_counselor',
@@ -152,6 +153,7 @@ export const Users: CollectionConfig = {
       hasMany: true,
       options: [
         'super_admin',
+        'assessment_manager',
         'course_manager',
         'operations_manager',
         'student_counselor',

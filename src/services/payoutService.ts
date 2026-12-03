@@ -85,6 +85,29 @@ function computeRegFeeRecovery(regFee: Record<string, any> | null | undefined) {
   }
 }
 
+function computeCycleForMonth(startIso: string | null | undefined, monthKey: string) {
+  const [y, m] = monthKey.split('-').map(Number)
+  const base = startIso ? new Date(startIso) : new Date(Date.UTC(y, m - 1, 1))
+  const anchorDay = Number.isNaN(base.getTime()) ? 1 : base.getUTCDate()
+
+  const lastDayOfStart = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  const startDay = Math.min(anchorDay, lastDayOfStart)
+  const cycleStart = new Date(Date.UTC(y, m - 1, startDay))
+
+  const nextY = m === 12 ? y + 1 : y
+  const nextM = m === 12 ? 1 : m + 1
+  const lastDayOfEnd = new Date(Date.UTC(nextY, nextM, 0)).getUTCDate()
+  const endDay = Math.min(anchorDay, lastDayOfEnd)
+  const cycleEnd = new Date(Date.UTC(nextY, nextM - 1, endDay))
+
+  return {
+    cycleStart: cycleStart.toISOString(),
+    cycleEnd: cycleEnd.toISOString(),
+    payoutReleaseDate: cycleEnd.toISOString(),
+    cycleCompleted: Date.now() >= cycleEnd.getTime(),
+  }
+}
+
 function buildRows(
   allocs: Record<string, any>[],
   paid: Map<string, Record<string, any>>,
@@ -103,6 +126,7 @@ function buildRows(
     for (const m of monthsFor(a)) {
       if (onlyMonth && m !== onlyMonth) continue
       const p = paid.get(`${a.id}|${m}`)
+      const cycle = computeCycleForMonth(a.effectiveStartDate || a.allocatedAt || a.createdAt, m)
       rows.push({
         allocationId: a.id,
         teacherId,
@@ -115,6 +139,11 @@ function buildRows(
         studentClass: student?.studentClass ?? null,
         subject: a.subject,
         month: m,
+        joiningDate: a.effectiveStartDate || a.allocatedAt || a.createdAt || null,
+        cycleStart: cycle.cycleStart,
+        cycleEnd: cycle.cycleEnd,
+        payoutReleaseDate: cycle.payoutReleaseDate,
+        cycleCompleted: cycle.cycleCompleted,
         due: typeof a.teacherPayout === 'number' ? a.teacherPayout : null,
         status: p ? 'paid' : 'pending',
         payoutId: p?.id ?? null,
@@ -139,6 +168,79 @@ const totals = (rows: Record<string, any>[]) => ({
   pendingCount: rows.filter((r) => r.status === 'pending').length,
 })
 
+function computeTestEarningPaise(doc: Record<string, any>): number {
+  if (typeof doc.testerPayoutPaise === 'number' && Number.isFinite(doc.testerPayoutPaise)) {
+    return Math.max(0, doc.testerPayoutPaise)
+  }
+  const mode = doc.mode === 'physical' ? 'physical' : 'digital'
+  const fee = Number(doc.fee ?? (mode === 'physical' ? 99 : 49))
+  const pct = typeof doc.testerSharePercent === 'number' ? doc.testerSharePercent : (mode === 'physical' ? 80 : 20)
+  return Math.round((fee * 100 * pct) / 100)
+}
+
+export async function getTeacherTestEarnings(payload: Payload, userId: number) {
+  const res = await (payload as any).find({
+    collection: 'enquiry-tests',
+    where: {
+      and: [
+        { tester: { equals: userId } },
+        { status: { equals: 'report_ready' } },
+      ],
+    },
+    sort: '-conductedAt,-updatedAt',
+    limit: 200,
+    depth: 1,
+    overrideAccess: true,
+  })
+  const docs = (res.docs || []) as Record<string, any>[]
+  let pendingPaise = 0
+  let paidPaise = 0
+  let onlinePendingPaise = 0
+  let physicalPendingPaise = 0
+  let pendingCount = 0
+  let paidCount = 0
+
+  const items = docs.map((d) => {
+    const earningPaise = computeTestEarningPaise(d)
+    const earning = Number((earningPaise / 100).toFixed(2))
+    const payoutStatus = d.testerPayoutStatus === 'paid' ? 'paid' : d.testerPayoutStatus === 'cancelled' ? 'cancelled' : 'pending'
+    const mode = d.mode === 'physical' ? 'physical' : 'digital'
+    if (payoutStatus === 'paid') {
+      paidPaise += earningPaise
+      paidCount += 1
+    } else if (payoutStatus === 'pending') {
+      pendingPaise += earningPaise
+      pendingCount += 1
+      if (mode === 'physical') physicalPendingPaise += earningPaise
+      else onlinePendingPaise += earningPaise
+    }
+    const enquiry = d.studentEnquiry && typeof d.studentEnquiry === 'object' ? d.studentEnquiry : null
+    return {
+      id: d.id,
+      mode,
+      studentName: enquiry?.name ?? null,
+      studentClass: enquiry?.studentClass ?? null,
+      fee: Number(d.fee ?? (mode === 'physical' ? 99 : 49)),
+      sharePercent: typeof d.testerSharePercent === 'number' ? d.testerSharePercent : (mode === 'physical' ? 80 : 20),
+      earning,
+      payoutStatus,
+      completedAt: d.report?.reportedAt || d.conductedAt || d.updatedAt || null,
+      paidAt: d.testerPayoutPaidAt ?? null,
+      reference: d.testerPayoutReference ?? null,
+    }
+  })
+
+  return {
+    pendingAmount: Number((pendingPaise / 100).toFixed(2)),
+    paidAmount: Number((paidPaise / 100).toFixed(2)),
+    onlinePendingAmount: Number((onlinePendingPaise / 100).toFixed(2)),
+    physicalPendingAmount: Number((physicalPendingPaise / 100).toFixed(2)),
+    pendingCount,
+    paidCount,
+    items,
+  }
+}
+
 /** The signed-in teacher's own payout history. */
 export async function teacherPayoutLedger(payload: Payload, user: AuthUserRecord) {
   const profile = await findTeacherProfileForUser(payload, user.id)
@@ -146,7 +248,8 @@ export async function teacherPayoutLedger(payload: Payload, user: AuthUserRecord
   const allocs = await allocationsFor(payload, { teacher: { equals: profile.id } })
   const paid = await paidFor(payload, allocs.map((a) => a.id))
   const rows = buildRows(allocs, paid).map(({ teacherId, teacherName, ...r }) => { void teacherId; void teacherName; return r })
-  return { rows, totals: totals(rows) }
+  const testEarnings = await getTeacherTestEarnings(payload, user.id)
+  return { rows, totals: totals(rows), testEarnings }
 }
 
 /** Finance view: every teacher's payouts, optionally for one month, with database-backed payout settings. */
@@ -162,6 +265,7 @@ export async function adminPayoutLedger(payload: Payload, sp: URLSearchParams) {
   const teacherIds = [...new Set(rawTeacherIds)]
   const teacherPayoutsMap = new Map<number, any>()
   const teacherRegFeeMap = new Map<number, any>()
+  const teacherUserMap = new Map<number, number>()
 
   if (teacherIds.length > 0) {
     // 1. Fetch TeacherProfiles
@@ -175,6 +279,8 @@ export async function adminPayoutLedger(payload: Payload, sp: URLSearchParams) {
     for (const tp of tProfiles.docs as Record<string, any>[]) {
       if (tp.payoutSettings) teacherPayoutsMap.set(tp.id, tp.payoutSettings)
       if (tp.registrationFee) teacherRegFeeMap.set(tp.id, tp.registrationFee)
+      const uid = extractRelationId(tp.user)
+      if (uid) teacherUserMap.set(tp.id, Number(uid))
     }
 
     // 2. For teachers without payoutSettings or registrationFee, query TeacherEnquiries
@@ -199,7 +305,41 @@ export async function adminPayoutLedger(payload: Payload, sp: URLSearchParams) {
     }
   }
 
-  const rows = buildRows(allocs, paid, month || undefined, teacherPayoutsMap, teacherRegFeeMap)
+  const pendingTestByUser = new Map<number, { amount: number; count: number }>()
+  const userIds = [...new Set([...teacherUserMap.values()])]
+  if (userIds.length > 0) {
+    const tTests = await (payload as any).find({
+      collection: 'enquiry-tests',
+      where: {
+        and: [
+          { tester: { in: userIds } },
+          { status: { equals: 'report_ready' } },
+          { testerPayoutStatus: { not_in: ['paid', 'cancelled'] } },
+        ],
+      },
+      limit: 500,
+      depth: 0,
+      overrideAccess: true,
+    })
+    for (const td of (tTests.docs || []) as Record<string, any>[]) {
+      const uid = Number(extractRelationId(td.tester))
+      if (!uid) continue
+      const cur = pendingTestByUser.get(uid) || { amount: 0, count: 0 }
+      cur.amount = Number((cur.amount + computeTestEarningPaise(td) / 100).toFixed(2))
+      cur.count += 1
+      pendingTestByUser.set(uid, cur)
+    }
+  }
+
+  const rows = buildRows(allocs, paid, month || undefined, teacherPayoutsMap, teacherRegFeeMap).map((r) => {
+    const uid = r.teacherId ? teacherUserMap.get(Number(r.teacherId)) : undefined
+    const te = uid ? pendingTestByUser.get(uid) : undefined
+    return {
+      ...r,
+      pendingTestEarnings: r.status === 'pending' && te ? te.amount : 0,
+      pendingTestCount: r.status === 'pending' && te ? te.count : 0,
+    }
+  })
   return { rows, totals: totals(rows) }
 }
 
@@ -289,11 +429,12 @@ export async function recordPayout(
   }
   const teacherProfileId = Number(extractRelationId(a.teacher))
   const deductRequested = Boolean(body.deductRegistrationFee)
+  const includeTestEarnings = body.includeTestEarnings !== false
   let regDeducted = 0
   let teacherProfileDoc: Record<string, any> | null = null
   let teacherEnquiryDoc: Record<string, any> | null = null
 
-  if (deductRequested && teacherProfileId) {
+  if (teacherProfileId) {
     teacherProfileDoc = (await (payload as any).findByID({
       collection: 'teacher-profiles',
       id: teacherProfileId,
@@ -301,32 +442,58 @@ export async function recordPayout(
       disableErrors: true,
       overrideAccess: true,
     })) as Record<string, any> | null
-    const enqId = extractRelationId(teacherProfileDoc?.teacherEnquiry)
-    if (enqId) {
-      teacherEnquiryDoc = (await (payload as any).findByID({
-        collection: 'teacher-enquiries',
-        id: enqId,
-        depth: 0,
-        disableErrors: true,
-        overrideAccess: true,
-      })) as Record<string, any> | null
-    }
-    const recovery = computeRegFeeRecovery(teacherProfileDoc?.registrationFee || teacherEnquiryDoc?.registrationFee)
-    if (recovery.remainingToDeduct > 0 && typeof a.teacherPayout === 'number' && a.teacherPayout > 0) {
-      regDeducted = Math.min(recovery.remainingToDeduct, a.teacherPayout)
+    if (deductRequested) {
+      const enqId = extractRelationId(teacherProfileDoc?.teacherEnquiry)
+      if (enqId) {
+        teacherEnquiryDoc = (await (payload as any).findByID({
+          collection: 'teacher-enquiries',
+          id: enqId,
+          depth: 0,
+          disableErrors: true,
+          overrideAccess: true,
+        })) as Record<string, any> | null
+      }
+      const recovery = computeRegFeeRecovery(teacherProfileDoc?.registrationFee || teacherEnquiryDoc?.registrationFee)
+      if (recovery.remainingToDeduct > 0 && typeof a.teacherPayout === 'number' && a.teacherPayout > 0) {
+        regDeducted = Math.min(recovery.remainingToDeduct, a.teacherPayout)
+      }
     }
   }
 
-  const defaultDue = typeof a.teacherPayout === 'number' ? Math.max(0, a.teacherPayout - regDeducted) : a.teacherPayout
+  const teacherUserId = Number(extractRelationId(teacherProfileDoc?.user))
+  let pendingTestDocs: Record<string, any>[] = []
+  let pendingTestRupees = 0
+  if (includeTestEarnings && teacherUserId) {
+    const tRes = await (payload as any).find({
+      collection: 'enquiry-tests',
+      where: {
+        and: [
+          { tester: { equals: teacherUserId } },
+          { status: { equals: 'report_ready' } },
+          { testerPayoutStatus: { not_in: ['paid', 'cancelled'] } },
+        ],
+      },
+      limit: 200,
+      depth: 0,
+      overrideAccess: true,
+    })
+    pendingTestDocs = (tRes.docs || []) as Record<string, any>[]
+    const paiseSum = pendingTestDocs.reduce((sum, td) => sum + computeTestEarningPaise(td), 0)
+    pendingTestRupees = Number((paiseSum / 100).toFixed(2))
+  }
+
+  const baseDue = typeof a.teacherPayout === 'number' ? Math.max(0, a.teacherPayout - regDeducted) : a.teacherPayout
+  const defaultDue = typeof baseDue === 'number' ? Number((baseDue + pendingTestRupees).toFixed(2)) : baseDue
   const amount = body.amount === undefined || body.amount === null || body.amount === '' ? defaultDue : Number(body.amount)
   if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) throw bad('amount', 'Enter a valid amount (the allocation has no payout set).')
   const paidAt = body.paidAt ? new Date(String(body.paidAt)) : new Date()
   if (Number.isNaN(paidAt.getTime())) throw bad('paidAt', 'Invalid date.')
   const text = (k: string, max: number) => (typeof body[k] === 'string' ? (body[k] as string).trim().slice(0, max) : undefined)
   const rawNote = text('note', 300)
-  const finalNote = regDeducted > 0
-    ? [rawNote, `1-yr reg fee ₹${regDeducted} deducted`].filter(Boolean).join(' · ').slice(0, 300)
-    : rawNote
+  const noteParts = [rawNote]
+  if (regDeducted > 0) noteParts.push(`1-yr reg fee ₹${regDeducted} deducted`)
+  if (pendingTestRupees > 0) noteParts.push(`+${pendingTestDocs.length} test(s) ₹${pendingTestRupees}`)
+  const finalNote = noteParts.filter(Boolean).join(' · ').slice(0, 300) || undefined
 
   const created = await (payload as any).create({
     collection: 'teacher-payouts',
@@ -347,6 +514,24 @@ export async function recordPayout(
     },
     overrideAccess: true,
   })
+
+  // Settle any completed test earnings included in this payout so teacher pending test balance resets to ₹0.
+  if (pendingTestDocs.length > 0) {
+    const testRef = text('reference', 120) || text('utr', 120) || `PO_${created.id}`
+    const paidIso = paidAt.toISOString()
+    for (const td of pendingTestDocs) {
+      await (payload as any).update({
+        collection: 'enquiry-tests',
+        id: td.id,
+        data: {
+          testerPayoutStatus: 'paid',
+          testerPayoutPaidAt: paidIso,
+          testerPayoutReference: testRef,
+        },
+        overrideAccess: true,
+      })
+    }
+  }
 
   // If annual registration fee was deducted from this payout, settle it on Profile & Enquiry (valid 1 year).
   if (regDeducted > 0 && teacherProfileId) {

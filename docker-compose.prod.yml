@@ -13,6 +13,7 @@ services:
       - ./media:/app/media
       - ./teacher-documents:/app/teacher-documents
       - ./user-files:/app/user-files
+      - /opt/backups/wellfind/production/db:/opt/backups/wellfind/production/db
 
   migrate:
     build:
