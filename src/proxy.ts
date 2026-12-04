@@ -47,7 +47,7 @@ export function proxy(request: NextRequest) {
       headers: {
         'Access-Control-Allow-Origin': allowedOrigin,
         'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With, X-Active-Role',
         'Access-Control-Allow-Credentials': 'true',
         'Access-Control-Max-Age': '86400',
         Vary: 'Origin',
@@ -59,7 +59,7 @@ export function proxy(request: NextRequest) {
   const response = NextResponse.next()
   response.headers.set('Access-Control-Allow-Origin', allowedOrigin)
   response.headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS')
-  response.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With')
+  response.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, X-Active-Role')
   response.headers.set('Access-Control-Allow-Credentials', 'true')
   response.headers.set('Vary', 'Origin')
 
