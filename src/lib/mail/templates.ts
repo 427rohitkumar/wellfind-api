@@ -235,23 +235,33 @@ export const templates: Record<string, MailTemplate<any>> = {
     audience: 'teacher',
     build: (d, cfg) => ({
       subject: d.waived
-        ? 'Your registration fee has been waived'
+        ? 'Registration fee skipped upfront — included in 1st tuition payout'
         : d.renewal
           ? `Registration renewed until ${fmtDate(d.validUntil)}`
           : `Payment received: registration valid until ${fmtDate(d.validUntil)}`,
-      preheader: d.waived ? 'No payment is due' : `Thank you. Your registration is valid until ${fmtDate(d.validUntil)}`,
+      preheader: d.waived
+        ? `Your ${inr(d.amount)} annual registration fee will be deducted once from your first tuition payout.`
+        : `Thank you. Your registration is valid until ${fmtDate(d.validUntil)}`,
       blocks: [
-        heading(d.waived ? 'Registration fee waived' : d.renewal ? 'Registration renewed' : 'Payment received'),
+        heading(d.waived ? 'Registration fee included in 1st tuition payout' : d.renewal ? 'Registration renewed' : 'Payment received'),
         greet(d.name),
         p(
           d.waived
-            ? 'The registration fee has been waived for your application, so no payment is due.'
+            ? `Upfront payment of your ${inr(d.amount)} annual registration fee has been skipped. It will be deducted once from your first tuition payout (valid for 1 year).`
             : d.renewal
               ? `Thank you. We have received your payment of ${inr(d.amount)} and renewed your registration for another year.`
               : `Thank you. We have received your registration payment of ${inr(d.amount)}.`,
         ),
         ...(d.waived
-          ? []
+          ? [
+              details(
+                [
+                  ['Annual fee', inr(d.amount)],
+                  ['Recovery', 'Deducted once from 1st tuition payout'],
+                ],
+                { mono: false },
+              ),
+            ]
           : [
               details(
                 [

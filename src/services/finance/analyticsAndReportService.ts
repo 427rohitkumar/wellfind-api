@@ -110,7 +110,8 @@ function accumulateMetrics(
       if (status === 'settled') m.cashInflowPaise += gross
     } else if (t.transactionType === 'teacher_registration_fee' && status === 'settled') {
       const payId = extractRelationId(t.paymentId)
-      const isEarned = !earnedRegistrationPaymentIds || (payId !== null && earnedRegistrationPaymentIds.has(Number(payId)))
+      // Payout-deducted registration fees (paymentId === null) are already realized from a live payout
+      const isEarned = !earnedRegistrationPaymentIds || payId === null || earnedRegistrationPaymentIds.has(Number(payId))
       if (isEarned) {
         m.registrationRevenuePaise += gross
       } else {
@@ -180,7 +181,7 @@ export async function getOverviewDashboard(payload: Payload, sp: URLSearchParams
   await syncExistingOperationalDataToLedger(payload)
   await generateMonthlyCommissionRecords(payload, currentMonthIST()).catch(() => undefined)
 
-  const [txnsRes, expRes, commRes, allocRes, allAllocRes, regPayRes, studentsRes, teachersRes, testsRes, accountsRes, testSets] = await Promise.all([
+  const [txnsRes, expRes, commRes, allocRes, allAllocRes, regPayRes, waivedEnqRes, studentsRes, teachersRes, testsRes, accountsRes, testSets] = await Promise.all([
     (payload as any).find({
       collection: 'financial-transactions',
       where: includeTest ? {} : { isTestMode: { equals: false } },
@@ -219,6 +220,20 @@ export async function getOverviewDashboard(payload: Payload, sp: URLSearchParams
       depth: 1,
       overrideAccess: true,
     }),
+    (payload as any).find({
+      collection: 'teacher-enquiries',
+      where: {
+        and: [
+          { status: { equals: 'approved' } },
+          { 'registrationFee.status': { equals: 'waived' } },
+          ...(includeTest ? [] : [{ isTestRecord: { not_equals: true } }]),
+        ],
+      },
+      sort: '-createdAt',
+      limit: 2000,
+      depth: 0,
+      overrideAccess: true,
+    }),
     (payload as any).count({
       collection: 'students',
       where: includeTest
@@ -250,6 +265,9 @@ export async function getOverviewDashboard(payload: Payload, sp: URLSearchParams
     (a) => includeTest || !testSets.testAllocationIds.has(Number(a.id)),
   )
   const regPayments = (regPayRes.docs as Record<string, any>[]).filter((p) => includeTest || !isTestPayment(p, testSets))
+  const waivedEnquiries = (waivedEnqRes.docs as Record<string, any>[]).filter(
+    (e) => includeTest || !e.isTestRecord,
+  )
   const tests = (testsRes.docs as Record<string, any>[]).filter(
     (t) => includeTest || !testSets.testStudentEnquiryIds.has(Number(extractRelationId(t.studentEnquiry) || 0)),
   )
@@ -313,6 +331,63 @@ export async function getOverviewDashboard(payload: Payload, sp: URLSearchParams
         daysRemaining,
         status: isRefundEligible ? 'Refund Eligible' : 'Refund-Guarded',
         isTestMode: p.mode === 'test',
+      })
+    }
+  }
+
+  // Include registration fees realized via 1st tuition payout deduction (paymentId === null)
+  for (const t of txns) {
+    if (
+      t.transactionType === 'teacher_registration_fee' &&
+      t.paymentStatus === 'settled' &&
+      extractRelationId(t.paymentId) === null
+    ) {
+      earnedRegAllTimePaise += Number(t.grossAmountPaise || 0)
+      earnedRegCount += 1
+    }
+  }
+
+  // Deferred registration receivables: approved teachers whose upfront ₹1,000 fee was skipped
+  // and will be deducted from their 1st tuition payout (excluded from Gross Revenue until deducted)
+  let deferredPendingPaise = 0
+  let deferredPendingCount = 0
+  let deferredAwaitingAllocCount = 0
+  let deferredCollectedPaise = 0
+  let deferredCollectedCount = 0
+  const deferredItems: {
+    enquiryId: number
+    teacherName: string
+    email: string
+    approvedAt: string
+    amount: number
+    status: 'Awaiting 1st Payout' | 'Awaiting Allocation'
+    isTestMode: boolean
+  }[] = []
+
+  for (const e of waivedEnquiries) {
+    const fee = (e.registrationFee || {}) as Record<string, any>
+    const totalFee = typeof fee.amount === 'number' ? fee.amount : 1000
+    const deducted = typeof fee.deductedAmount === 'number' ? fee.deductedAmount : 0
+    const recoveryMode = fee.recoveryMode || 'deduct_from_first_payout'
+    if (deducted > 0) {
+      deferredCollectedPaise += toPaise(deducted)
+      deferredCollectedCount += 1
+    }
+    const remaining = recoveryMode === 'none' && !fee.isTestModePayment ? 0 : Math.max(0, totalFee - deducted)
+    if (remaining > 0) {
+      deferredPendingPaise += toPaise(remaining)
+      deferredPendingCount += 1
+      const teacherProfileId = extractRelationId(e.teacherProfile)
+      const isAllocated = Boolean(teacherProfileId && allocatedTeacherIds.has(Number(teacherProfileId)))
+      if (!isAllocated) deferredAwaitingAllocCount += 1
+      deferredItems.push({
+        enquiryId: Number(e.id),
+        teacherName: String(e.fullName || 'Teacher'),
+        email: String(e.email || ''),
+        approvedAt: String(e.reviewedAt || e.updatedAt || e.createdAt),
+        amount: remaining,
+        status: isAllocated ? 'Awaiting 1st Payout' : 'Awaiting Allocation',
+        isTestMode: Boolean(e.isTestRecord),
       })
     }
   }
@@ -477,6 +552,14 @@ export async function getOverviewDashboard(payload: Payload, sp: URLSearchParams
       refundEligibleCount,
       items: heldDepositsList,
     },
+    deferredRegistrationReceivables: {
+      pendingAmount: toRupees(deferredPendingPaise),
+      pendingCount: deferredPendingCount,
+      awaitingAllocationCount: deferredAwaitingAllocCount,
+      collectedAmount: toRupees(deferredCollectedPaise),
+      collectedCount: deferredCollectedCount,
+      items: deferredItems,
+    },
     businessPosition: {
       totalActiveStudents: Number(studentsRes.totalDocs ?? 0),
       totalActiveTeachers: Number(teachersRes.totalDocs ?? 0),
@@ -486,6 +569,7 @@ export async function getOverviewDashboard(payload: Payload, sp: URLSearchParams
       estimatedMonthlyCommission: toRupees(estimatedMonthlyCommissionPaise),
       actualCommissionCollected: toRupees(actualCommissionCollectedPaise),
       pendingCommissionReceivables: toRupees(pendingCommissionReceivablesPaise),
+      pendingRegistrationReceivables: toRupees(deferredPendingPaise),
       totalAssessmentVolume: tests.filter((t) => t.status !== 'cancelled').length,
       assessmentRevenue: toRupees(cur.assessmentRevenuePaise),
       pendingTesterPayouts: toRupees(pendingTesterPayablesPaise),
