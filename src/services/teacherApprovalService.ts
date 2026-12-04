@@ -147,6 +147,27 @@ export async function approveTeacherEnquiry(
         )
       }
 
+      const aadhaarId = extractRelationId(enquiry.aadhaarDocument)
+      const qualId = extractRelationId(enquiry.qualificationDocument)
+      if (!aadhaarId || !qualId) {
+        throw new ServiceError(
+          'Both Aadhaar Card and Qualification Certificate must be uploaded before approval.',
+          409,
+          [{ field: 'aadhaarDocument', message: 'KYC documents are required before approval.' }],
+        )
+      }
+      const [aadhaarDoc, qualDoc] = await Promise.all([
+        (payload as any).findByID({ collection: 'teacher-documents', id: aadhaarId, depth: 0, disableErrors: true, overrideAccess: true }),
+        (payload as any).findByID({ collection: 'teacher-documents', id: qualId, depth: 0, disableErrors: true, overrideAccess: true }),
+      ])
+      if (aadhaarDoc?.verificationStatus !== 'approved' || qualDoc?.verificationStatus !== 'approved') {
+        throw new ServiceError(
+          'Both Aadhaar Card and Qualification Certificate must be verified (approved) before approval.',
+          409,
+          [{ field: 'aadhaarDocument', message: 'Verify both KYC documents before approval.' }],
+        )
+      }
+
       const missing = REQUIRED_APPLICATION_FIELDS.filter(({ key }) => {
         const v = enquiry[key]
         return typeof v !== 'string' || v.trim().length === 0

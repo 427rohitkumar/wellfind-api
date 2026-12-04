@@ -93,9 +93,22 @@ function serializeDocument(value: unknown) {
       fileName: d.alt || d.filename || 'Document',
       uploadedAt: d.createdAt ?? null,
       mimeType: d.mimeType ?? null,
+      verificationStatus: d.verificationStatus || 'pending',
+      rejectionReason: d.rejectionReason ?? null,
+      verifiedAt: d.verifiedAt ?? null,
     }
   }
-  return { uploaded: Boolean(value), id: null, url: null, fileName: null, uploadedAt: null, mimeType: null }
+  return {
+    uploaded: Boolean(value),
+    id: null,
+    url: null,
+    fileName: null,
+    uploadedAt: null,
+    mimeType: null,
+    verificationStatus: 'pending',
+    rejectionReason: null,
+    verifiedAt: null,
+  }
 }
 
 export async function serializeOwnApplication(payload: Payload, enquiry: Record<string, any>) {

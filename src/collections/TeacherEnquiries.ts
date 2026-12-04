@@ -605,7 +605,7 @@ export const TeacherEnquiries: CollectionConfig = {
               )
             }
 
-            // Approval requires the registration fee to be paid or skipped (waived).
+            // Approval requires registration fee settled AND both KYC documents uploaded & verified.
             if (targetStatus === 'approved') {
               const feeStatus =
                 data.registrationFee?.status ?? originalDoc?.registrationFee?.status ?? 'pending'
@@ -613,6 +613,43 @@ export const TeacherEnquiries: CollectionConfig = {
                 throw new TeacherWorkflowError(
                   'The registration fee must be marked paid or skipped before this application can be approved.',
                   'registrationFee',
+                )
+              }
+
+              const aadhaarVal = data.aadhaarDocument ?? originalDoc?.aadhaarDocument
+              const qualVal = data.qualificationDocument ?? originalDoc?.qualificationDocument
+              const aadhaarId = typeof aadhaarVal === 'object' ? aadhaarVal?.id : aadhaarVal
+              const qualId = typeof qualVal === 'object' ? qualVal?.id : qualVal
+              if (!aadhaarId || !qualId) {
+                throw new TeacherWorkflowError(
+                  'Both Aadhaar Card and Qualification Certificate must be uploaded before approving.',
+                  'applicationStatus',
+                )
+              }
+
+              const [aadhaarDoc, qualDoc] = await Promise.all([
+                req.payload.findByID({
+                  collection: 'teacher-documents',
+                  id: aadhaarId,
+                  depth: 0,
+                  disableErrors: true,
+                  overrideAccess: true,
+                }),
+                req.payload.findByID({
+                  collection: 'teacher-documents',
+                  id: qualId,
+                  depth: 0,
+                  disableErrors: true,
+                  overrideAccess: true,
+                }),
+              ])
+              if (
+                (aadhaarDoc as any)?.verificationStatus !== 'approved' ||
+                (qualDoc as any)?.verificationStatus !== 'approved'
+              ) {
+                throw new TeacherWorkflowError(
+                  'Both Aadhaar Card and Qualification Certificate must be previewed and verified before approving.',
+                  'applicationStatus',
                 )
               }
             }

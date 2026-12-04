@@ -49,5 +49,34 @@ export const TeacherDocuments: CollectionConfig = {
         description: 'Human-readable description of the uploaded document.',
       },
     },
+    {
+      name: 'verificationStatus',
+      label: 'Verification status',
+      type: 'select',
+      defaultValue: 'pending',
+      options: [
+        { label: 'Pending verification', value: 'pending' },
+        { label: 'Approved / Verified', value: 'approved' },
+        { label: 'Rejected', value: 'rejected' },
+      ],
+      index: true,
+    },
+    {
+      name: 'rejectionReason',
+      label: 'Rejection reason',
+      type: 'text',
+      maxLength: 500,
+    },
+    {
+      name: 'verifiedBy',
+      label: 'Verified by',
+      type: 'relationship',
+      relationTo: 'users',
+    },
+    {
+      name: 'verifiedAt',
+      label: 'Verified at',
+      type: 'date',
+    },
   ],
 }

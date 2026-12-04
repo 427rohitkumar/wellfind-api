@@ -14,6 +14,7 @@ import * as migration_20261202_162000_reg_fee_recovery from './20261202_162000_r
 import * as migration_20261202_170000_test_mode_and_test_records from './20261202_170000_test_mode_and_test_records';
 import * as migration_20261203_032000_question_papers_and_assessment_manager from './20261203_032000_question_papers_and_assessment_manager';
 import * as migration_20261203_042500_online_test_link_and_papers from './20261203_042500_online_test_link_and_papers';
+import * as migration_20261204_181500_teacher_doc_verification from './20261204_181500_teacher_doc_verification';
 
 export const migrations = [
   {
@@ -95,5 +96,10 @@ export const migrations = [
     up: migration_20261203_042500_online_test_link_and_papers.up,
     down: migration_20261203_042500_online_test_link_and_papers.down,
     name: '20261203_042500_online_test_link_and_papers',
+  },
+  {
+    up: migration_20261204_181500_teacher_doc_verification.up,
+    down: migration_20261204_181500_teacher_doc_verification.down,
+    name: '20261204_181500_teacher_doc_verification',
   },
 ];
