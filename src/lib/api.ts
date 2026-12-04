@@ -46,6 +46,7 @@ export interface AuthUserRecord {
   id: number
   email?: string
   role?: string | null
+  roles?: string[] | null
   status?: string | null
 }
 

@@ -74,29 +74,43 @@ export function getClientIP(headers: Headers): string {
 /**
  * Returns true if the user is a super_admin.
  */
-export function isSuperAdminRole(
-  user: { role?: string | null } | null | undefined,
+export function userHasRole(
+  user: { role?: string | null; roles?: unknown } | null | undefined,
+  targetRole: string,
 ): boolean {
-  return Boolean(user && user.role === 'super_admin')
+  if (!user) return false
+  return extractRoles((user as { roles?: unknown }).roles, user.role).includes(targetRole)
+}
+
+/**
+ * Returns true if the user is a super_admin.
+ */
+export function isSuperAdminRole(
+  user: { role?: string | null; roles?: unknown } | null | undefined,
+): boolean {
+  return userHasRole(user, 'super_admin')
 }
 
 /**
  * Returns true if the user is a teacher.
  */
 export function isTeacherRole(
-  user: { role?: string | null } | null | undefined,
+  user: { role?: string | null; roles?: unknown } | null | undefined,
 ): boolean {
-  return Boolean(user && user.role === 'teacher')
+  return userHasRole(user, 'teacher')
 }
 
 /**
- * Returns true if the user has any admin-level role (currently only super_admin).
+ * Returns true if the user has any admin-level role (super_admin or staff role).
  * Kept for backward compatibility; prefer isSuperAdminRole.
  */
 export function isAdminRole(
-  user: { role?: string | null } | null | undefined,
+  user: { role?: string | null; roles?: unknown } | null | undefined,
 ): boolean {
-  return isSuperAdminRole(user) || isStaffRole(user?.role)
+  if (!user) return false
+  return extractRoles((user as { roles?: unknown }).roles, user.role).some(
+    (r) => r === 'super_admin' || isStaffRole(r),
+  )
 }
 
 /**

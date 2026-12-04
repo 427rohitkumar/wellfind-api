@@ -107,36 +107,89 @@ export function isStaffRole(role: unknown): role is StaffRole {
   return typeof role === 'string' && (STAFF_ROLES as readonly string[]).includes(role)
 }
 
-type UserLike = { role?: string | null; status?: string | null } | null | undefined
+type UserLike = { role?: string | null; roles?: unknown; status?: string | null } | null | undefined
 
 const blocked = (u: UserLike) => u?.status === 'blocked' || u?.status === 'suspended'
 
-/** Any staff member (super admin or a staff role), not blocked. */
-export function isStaffUser(user: UserLike): boolean {
-  return Boolean(user && !blocked(user) && (user.role === 'super_admin' || isStaffRole(user.role)))
+/** All roles assigned to this user (`roles` array + primary `role`, deduplicated). */
+export function userAssignedRoles(user: UserLike): string[] {
+  if (!user) return []
+  const out: string[] = []
+  if (typeof user.role === 'string' && user.role.trim()) {
+    out.push(user.role.trim())
+  }
+  if (Array.isArray(user.roles)) {
+    for (const entry of user.roles) {
+      const val =
+        typeof entry === 'string'
+          ? entry
+          : entry && typeof entry === 'object'
+            ? (entry as { role?: unknown; value?: unknown }).role ||
+              (entry as { value?: unknown }).value
+            : null
+      if (typeof val === 'string' && val.trim() && !out.includes(val.trim())) {
+        out.push(val.trim())
+      }
+    }
+  }
+  return out
 }
 
-/** The level this user holds on a module, or null. */
-export function levelOf(user: UserLike, module: Module): Level | null {
-  if (!user || blocked(user)) return null
-  if (user.role === 'super_admin') return 'write'
-  if (isStaffRole(user.role)) return ROLE_DEFINITIONS[user.role].grants[module] ?? null
+/**
+ * Resolves the requested active role from `X-Active-Role` ONLY if the user
+ * actually holds that role. Returns `null` when no valid active role header is set.
+ */
+export function resolveActiveRole(user: UserLike, request?: Request): string | null {
+  if (!user || !request) return null
+  const requested = request.headers.get('x-active-role')?.trim()
+  if (!requested) return null
+  return userAssignedRoles(user).includes(requested) ? requested : null
+}
+
+/** Any staff member (super admin or a staff role), not blocked. */
+export function isStaffUser(user: UserLike): boolean {
+  if (!user || blocked(user)) return false
+  return userAssignedRoles(user).some((r) => r === 'super_admin' || isStaffRole(r))
+}
+
+function grantForRole(role: string, module: Module): Level | null {
+  if (role === 'super_admin') return 'write'
+  if (isStaffRole(role)) return ROLE_DEFINITIONS[role].grants[module] ?? null
   return null
 }
 
-export function can(user: UserLike, module: Module, level: Level = 'read'): boolean {
-  const have = levelOf(user, module)
+/** The level this user holds on a module (scoped to `activeRole` when provided), or null. */
+export function levelOf(user: UserLike, module: Module, activeRole?: string | null): Level | null {
+  if (!user || blocked(user)) return null
+  const assigned = userAssignedRoles(user)
+  if (activeRole) {
+    if (!assigned.includes(activeRole)) return null
+    return grantForRole(activeRole, module)
+  }
+  let best: Level | null = null
+  for (const r of assigned) {
+    const g = grantForRole(r, module)
+    if (g === 'write') return 'write'
+    if (g === 'read') best = 'read'
+  }
+  return best
+}
+
+export function can(user: UserLike, module: Module, level: Level = 'read', activeRole?: string | null): boolean {
+  const have = levelOf(user, module, activeRole)
   if (!have) return false
   return level === 'read' ? true : have === 'write'
 }
-export const canRead = (user: UserLike, module: Module) => can(user, module, 'read')
-export const canWrite = (user: UserLike, module: Module) => can(user, module, 'write')
+export const canRead = (user: UserLike, module: Module, activeRole?: string | null) =>
+  can(user, module, 'read', activeRole)
+export const canWrite = (user: UserLike, module: Module, activeRole?: string | null) =>
+  can(user, module, 'write', activeRole)
 
 /** Map of module -> level, sent to the CRM so it can hide what a role cannot use. */
-export function permissionsFor(user: UserLike): Partial<Record<Module, Level>> {
+export function permissionsFor(user: UserLike, activeRole?: string | null): Partial<Record<Module, Level>> {
   const out: Partial<Record<Module, Level>> = {}
   for (const m of MODULES) {
-    const l = levelOf(user, m)
+    const l = levelOf(user, m, activeRole)
     if (l) out[m] = l
   }
   return out
@@ -171,5 +224,6 @@ export function moduleForPath(pathname: string): Module | Module[] {
 export function canAccessRequest(user: UserLike, request: Request): boolean {
   const level: Level = request.method === 'GET' || request.method === 'HEAD' ? 'read' : 'write'
   const mods = moduleForPath(new URL(request.url).pathname)
-  return (Array.isArray(mods) ? mods : [mods]).some((m) => can(user, m, level))
+  const activeRole = resolveActiveRole(user, request)
+  return (Array.isArray(mods) ? mods : [mods]).some((m) => can(user, m, level, activeRole))
 }
