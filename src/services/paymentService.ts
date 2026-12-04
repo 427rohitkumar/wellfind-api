@@ -103,6 +103,7 @@ async function markPaid(
           },
         },
         overrideAccess: true,
+        context: { razorpayVerified: true },
       })
     }
   }
@@ -258,6 +259,7 @@ export async function createRegistrationOrder(payload: Payload, user: AuthUserRe
           events: [event('order_created', 'server', `Order ${order.id}`)],
         },
         overrideAccess: true,
+        context: { razorpayVerified: true },
       })) as Record<string, any>
     }
   } catch (err) {
@@ -442,6 +444,7 @@ export async function handleRazorpayWebhook(
           events: [...(row.events ?? []), event('refunded', 'webhook', `Refund ${refund.id}`, eventId ?? undefined)],
         },
         overrideAccess: true,
+        context: { razorpayVerified: true },
       })
     }
   } catch {

@@ -655,6 +655,103 @@ export const TeacherEnquiries: CollectionConfig = {
         if (operation === 'update' && data.registrationFee && typeof data.registrationFee === 'object') {
           const nextFee = data.registrationFee.status
           const prevFee = originalDoc?.registrationFee ?? {}
+
+          // Marking Paid from admin/CRM MUST be verified against our Razorpay account.
+          if (nextFee === 'paid' && prevFee.status !== 'paid' && !req?.context?.razorpayVerified) {
+            const txId = String(data.registrationFee.transactionRef || '').trim()
+            if (!/^pay_[A-Za-z0-9]+$/.test(txId)) {
+              throw new TeacherWorkflowError(
+                'A valid Razorpay Payment ID (e.g. pay_xxx) is required to verify and mark the registration fee as Paid.',
+                'registrationFee.transactionRef',
+              )
+            }
+
+            // Prevent reusing the same Razorpay payment ID across multiple teachers
+            const [dupEnquiry, dupPayment] = await Promise.all([
+              req.payload.find({
+                collection: 'teacher-enquiries',
+                where: {
+                  and: [
+                    { id: { not_equals: originalDoc?.id } },
+                    { 'registrationFee.status': { equals: 'paid' } },
+                    { 'registrationFee.transactionRef': { equals: txId } },
+                  ],
+                },
+                limit: 1,
+                depth: 0,
+                overrideAccess: true,
+              }),
+              req.payload.find({
+                collection: 'payments',
+                where: {
+                  and: [
+                    { razorpayPaymentId: { equals: txId } },
+                    { status: { equals: 'paid' } },
+                    { teacherEnquiry: { not_equals: originalDoc?.id } },
+                  ],
+                },
+                limit: 1,
+                depth: 0,
+                overrideAccess: true,
+              }),
+            ])
+            if (dupEnquiry.docs.length > 0 || dupPayment.docs.length > 0) {
+              throw new TeacherWorkflowError(
+                'This Razorpay Payment ID has already been used for another teacher application.',
+                'registrationFee.transactionRef',
+              )
+            }
+
+            const { fetchPayment } = await import('@/lib/razorpay')
+            let rp: Awaited<ReturnType<typeof fetchPayment>>
+            try {
+              rp = await fetchPayment(txId)
+            } catch (err: unknown) {
+              const msg = err instanceof Error ? err.message : 'Payment lookup failed'
+              throw new TeacherWorkflowError(
+                `Could not verify Payment ID "${txId}" with Razorpay: ${msg}`,
+                'registrationFee.transactionRef',
+              )
+            }
+
+            if (rp.status !== 'captured') {
+              throw new TeacherWorkflowError(
+                `Razorpay payment ${txId} is "${rp.status}", not captured.`,
+                'registrationFee.transactionRef',
+              )
+            }
+
+            const expectedAmount =
+              typeof data.registrationFee.amount === 'number' && data.registrationFee.amount > 0
+                ? data.registrationFee.amount
+                : typeof prevFee.amount === 'number' && prevFee.amount > 0
+                  ? prevFee.amount
+                  : 1000
+            const expectedPaise = Math.round(expectedAmount * 100)
+            if (rp.currency !== 'INR' || Number(rp.amount) < expectedPaise) {
+              throw new TeacherWorkflowError(
+                `Razorpay payment ${txId} (${rp.currency} ₹${Number(rp.amount) / 100}) does not match the required ₹${expectedAmount} INR fee.`,
+                'registrationFee.transactionRef',
+              )
+            }
+
+            data.registrationFee = {
+              ...prevFee,
+              ...data.registrationFee,
+              paymentMethod: 'razorpay',
+              transactionRef: rp.id,
+            }
+          }
+
+          // Skipped registration fee always deducts from the teacher's 1st tuition payout.
+          if (nextFee === 'waived') {
+            data.registrationFee = {
+              ...prevFee,
+              ...data.registrationFee,
+              recoveryMode: 'deduct_from_first_payout',
+            }
+          }
+
           if (
             (nextFee === 'paid' || nextFee === 'waived') &&
             nextFee !== prevFee.status &&
