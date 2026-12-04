@@ -19,21 +19,21 @@ RUN \
   fi
 
 
-# Rebuild the source code only when needed
-FROM base AS builder
+# Lightweight target for running Payload migrations without Next.js build
+FROM base AS migrator
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# Next.js collects completely anonymous telemetry data about general usage.
-# Learn more here: https://nextjs.org/telemetry
-# Uncomment the following line in case you want to disable telemetry during the build.
-# ENV NEXT_TELEMETRY_DISABLED 1
+# Rebuild the source code only when needed
+FROM migrator AS builder
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV NODE_OPTIONS="--no-deprecation --max-old-space-size=1536"
 
 RUN \
-  if [ -f yarn.lock ]; then yarn run build; \
-  elif [ -f package-lock.json ]; then npm run build; \
-  elif [ -f pnpm-lock.yaml ]; then corepack enable pnpm && corepack prepare pnpm@10 --activate && pnpm run build; \
+  if [ -f yarn.lock ]; then yarn next build; \
+  elif [ -f package-lock.json ]; then npx next build; \
+  elif [ -f pnpm-lock.yaml ]; then corepack enable pnpm && corepack prepare pnpm@10 --activate && pnpm exec next build; \
   else echo "Lockfile not found." && exit 1; \
   fi
 
