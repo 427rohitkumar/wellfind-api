@@ -12,6 +12,20 @@ export const enquiryStatuses = [
 ] as const
 export type EnquiryStatus = (typeof enquiryStatuses)[number]
 
+/** Class names belonging to Wellfind Kids (no assessment test step). */
+export const KIDS_CLASS_VALUES = [
+  'Nursery',
+  'LKG',
+  'UKG',
+  'nursery',
+  'lkg',
+  'ukg',
+] as const
+
+export function isKidsClass(studentClass?: string | null): boolean {
+  return /^(nursery|lkg|ukg)$/i.test((studentClass || '').trim())
+}
+
 export const CONVERTIBLE_ENQUIRY_STATUSES: readonly EnquiryStatus[] = [
   'new',
   'contacted',

@@ -2,6 +2,7 @@ import { getPayload } from 'payload'
 import config from '@/payload.config'
 import {  } from '@/lib/auth'
 import { canAccessRequest } from '@/lib/permissions'
+import { KIDS_CLASS_VALUES } from '@/lib/studentValidation'
 
 /**
  * GET /api/inquiries/unread-counts
@@ -29,6 +30,20 @@ export async function GET(request: Request): Promise<Response> {
       ],
     }
 
+    const studentUnreadCondition: any = {
+      and: [
+        unreadCondition,
+        { studentClass: { not_in: [...KIDS_CLASS_VALUES] } },
+      ],
+    }
+
+    const kidsUnreadCondition: any = {
+      and: [
+        unreadCondition,
+        { studentClass: { in: [...KIDS_CLASS_VALUES] } },
+      ],
+    }
+
     const teacherUnreadCondition: any = {
       and: [
         unreadCondition,
@@ -38,10 +53,15 @@ export async function GET(request: Request): Promise<Response> {
       ],
     }
 
-    const [studentCountResult, teacherCountResult] = await Promise.all([
+    const [studentCountResult, kidsCountResult, teacherCountResult] = await Promise.all([
       payload.count({
         collection: 'student-enquiries',
-        where: unreadCondition,
+        where: studentUnreadCondition,
+        overrideAccess: true,
+      }),
+      payload.count({
+        collection: 'student-enquiries',
+        where: kidsUnreadCondition,
         overrideAccess: true,
       }),
       payload.count({
@@ -52,11 +72,13 @@ export async function GET(request: Request): Promise<Response> {
     ])
 
     const studentUnread = Number(studentCountResult.totalDocs ?? 0)
+    const kidsUnread = Number(kidsCountResult.totalDocs ?? 0)
     const teacherUnread = Number(teacherCountResult.totalDocs ?? 0)
-    const totalUnread = studentUnread + teacherUnread
+    const totalUnread = studentUnread + kidsUnread + teacherUnread
 
     return Response.json({
       studentUnread,
+      kidsUnread,
       teacherUnread,
       totalUnread,
     })

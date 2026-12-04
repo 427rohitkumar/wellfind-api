@@ -3,7 +3,7 @@ import config from '@/payload.config'
 
 import { getClientIP,  rateLimit } from '@/lib/auth'
 import { canAccessRequest } from '@/lib/permissions'
-import { validateAndBuildEnquiryData } from '@/lib/studentValidation'
+import { KIDS_CLASS_VALUES, validateAndBuildEnquiryData } from '@/lib/studentValidation'
 import {
   serializeAdminEnquiry,
   serializePublicEnquiry,
@@ -52,6 +52,22 @@ function parseWhere(url: URL): Record<string, unknown> {
       { markAsRead: { equals: false } },
       { markAsRead: { exists: false } },
     ]
+  }
+
+  const category = url.searchParams.get('category')
+  if (category === 'kids' || category === 'academic') {
+    const classFilter =
+      category === 'kids'
+        ? { studentClass: { in: [...KIDS_CLASS_VALUES] } }
+        : { studentClass: { not_in: [...KIDS_CLASS_VALUES] } }
+
+    if (Array.isArray(where.and)) {
+      where.and = [...where.and, classFilter]
+    } else if (Object.keys(where).length > 0) {
+      return { and: [where, classFilter] }
+    } else {
+      Object.assign(where, classFilter)
+    }
   }
 
   return where

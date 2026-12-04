@@ -4,7 +4,7 @@ import type { AuthUserRecord } from '@/lib/api'
 import { getPublicWebBaseUrl } from '@/lib/api'
 import { capturePayment, createOrder, fetchPayment, getRazorpayConfig, verifyCheckoutSignature, type RazorpayPayment } from '@/lib/razorpay'
 import { testModes, testPaymentStatuses, testStatuses, type TestMode, type TestStatus } from '@/collections/EnquiryTests'
-import { extractRelationId, extractSubjectNames, parsePaginationParams, parsePositiveIntId } from '@/lib/studentValidation'
+import { extractRelationId, extractSubjectNames, isKidsClass, parsePaginationParams, parsePositiveIntId } from '@/lib/studentValidation'
 import { ServiceError } from '@/services/studentService'
 import { snapshotAssessmentTerms } from '@/services/finance/assessmentFinanceService'
 import { postLedgerEntry } from '@/services/finance/ledgerService'
@@ -284,6 +284,11 @@ export async function createTest(payload: Payload, body: Record<string, unknown>
 
   const enquiry = (await (payload as any).findByID({ collection: 'student-enquiries', id: enquiryId, depth: 0, disableErrors: true, overrideAccess: true })) as Record<string, any> | null
   if (!enquiry) throw new ServiceError('Student enquiry not found.', 404)
+  if (isKidsClass(enquiry.studentClass)) {
+    throw new ServiceError('Assessment test is not applicable for Wellfind Kids enquiries.', 400, [
+      { field: 'studentEnquiryId', message: 'Assessment test is not applicable for Wellfind Kids.' },
+    ])
+  }
   if (!ENQUIRY_STATUSES_FOR_TEST.includes(String(enquiry.enquiryStatus))) {
     throw new ServiceError('The test can be requested once the enquiry is verified (In Progress).', 409, [{ field: 'studentEnquiryId', message: `Enquiry is "${enquiry.enquiryStatus}".` }])
   }

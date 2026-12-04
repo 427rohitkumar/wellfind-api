@@ -6,6 +6,7 @@ import {
   enquiryIntents,
   enquirySources,
   enquiryStatuses,
+  isKidsClass,
   isValidEnquirySource,
   isValidPhoneNumber,
   normalizePhoneNumber,
@@ -534,8 +535,14 @@ export const StudentEnquiries: CollectionConfig = {
               )
             }
 
-            // Moving into the optional test step requires a mode. Scheduling lives in the Tests module.
+            // Moving into the optional test step requires a mode and is not allowed for Wellfind Kids.
             if (targetStatus === 'test') {
+              if (isKidsClass((data.studentClass ?? originalDoc?.studentClass) as string | undefined)) {
+                throw new StudentWorkflowError(
+                  'Assessment test step is not applicable for Wellfind Kids enquiries.',
+                  'enquiryStatus',
+                )
+              }
               const mode = data.testMode ?? originalDoc?.testMode
               if (!mode) {
                 throw new StudentWorkflowError(
