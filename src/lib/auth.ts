@@ -16,7 +16,9 @@ const OTP_RESEND_COOLDOWN_SECONDS = 60
 // Supported roles — additional roles can be added here without rewriting authorization logic
 export const SUPPORTED_ROLES = [
   'super_admin',
+  'assessment_manager',
   'course_manager',
+  'content_manager',
   'operations_manager',
   'student_counselor',
   'teacher_coordinator',

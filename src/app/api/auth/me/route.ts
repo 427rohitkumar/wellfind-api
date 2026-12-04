@@ -33,6 +33,7 @@ export async function GET(request: Request): Promise<Response> {
         email: u.email,
         role: u.role,
         roles: userRoles,
+        contentClasses: Array.isArray(u.contentClasses) ? u.contentClasses : [],
         status: u.status,
         avatar: u.avatar ?? null,
         name: u.fullName ?? null,

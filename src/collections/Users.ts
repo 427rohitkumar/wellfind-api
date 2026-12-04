@@ -1,6 +1,7 @@
 import type { CollectionConfig } from 'payload'
 import { ValidationError } from 'payload'
 import { isValidPhoneNumber, normalizePhoneNumber } from './StudentEnquiries'
+import { isSuperAdminRole } from '@/lib/auth'
 
 export const Users: CollectionConfig = {
   slug: 'users',
@@ -168,6 +169,33 @@ export const Users: CollectionConfig = {
       ],
       admin: {
         description: 'Multi-role assignment. User can switch between these assigned roles.',
+      },
+    },
+    {
+      name: 'contentClasses',
+      type: 'select',
+      hasMany: true,
+      options: [
+        'Nursery',
+        'LKG',
+        'UKG',
+        'Class 1',
+        'Class 2',
+        'Class 3',
+        'Class 4',
+        'Class 5',
+        'Class 6',
+        'Class 7',
+        'Class 8',
+        'Class 9',
+        'Class 10',
+      ],
+      access: {
+        create: ({ req: { user } }) => isSuperAdminRole(user as any),
+        update: ({ req: { user } }) => isSuperAdminRole(user as any),
+      },
+      admin: {
+        description: 'Optional class allocation for Content Managers. Empty = all classes.',
       },
     },
     { name: 'fullName', type: 'text', maxLength: 100 },

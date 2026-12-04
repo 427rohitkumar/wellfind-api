@@ -49,14 +49,14 @@ export async function PATCH(
     // Prevent deleting/demoting the last active super_admin is handled in delete/block/suspend routes
     // For PATCH, prevent changing the last active super_admin's role or status away from active/super_admin
 
-    let body: { email?: string; role?: string; roles?: string[]; status?: string }
+    let body: { email?: string; role?: string; roles?: string[]; contentClasses?: string[]; status?: string }
     try {
       body = await request.json()
     } catch {
       return Response.json({ error: 'Invalid request body.' }, { status: 400 })
     }
 
-    const { email, role, roles, status } = body
+    const { email, role, roles, contentClasses, status } = body
 
     const validRoles: readonly string[] = SUPPORTED_ROLES
     const validStatuses = ['active', 'blocked', 'suspended']
@@ -65,6 +65,10 @@ export async function PATCH(
 
     if (roles !== undefined && Array.isArray(roles)) {
       updateData.roles = roles.filter((r) => validRoles.includes(r as any))
+    }
+
+    if (contentClasses !== undefined && Array.isArray(contentClasses)) {
+      updateData.contentClasses = contentClasses
     }
 
     if (email !== undefined) {

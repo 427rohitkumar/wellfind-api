@@ -55,6 +55,7 @@ export async function GET(request: Request): Promise<Response> {
       email: doc.email,
       role: doc.role,
       roles: extractRoles(doc.roles, doc.role),
+      contentClasses: Array.isArray(doc.contentClasses) ? doc.contentClasses : [],
       fullName: doc.fullName || null,
       phone: doc.phone || null,
       status: doc.status,
@@ -97,14 +98,14 @@ export async function POST(request: Request): Promise<Response> {
       return Response.json({ error: 'Super admin access required.' }, { status: 403 })
     }
 
-    let body: { email?: string; password?: string; role?: string; roles?: string[]; status?: string }
+    let body: { email?: string; password?: string; role?: string; roles?: string[]; contentClasses?: string[]; status?: string }
     try {
       body = await request.json()
     } catch {
       return Response.json({ error: 'Invalid request body.' }, { status: 400 })
     }
 
-    const { email, password, role, roles, status } = body
+    const { email, password, role, roles, contentClasses, status } = body
 
     if (!email || typeof email !== 'string') {
       return Response.json({ error: 'Email is required.' }, { status: 400 })
@@ -146,6 +147,7 @@ export async function POST(request: Request): Promise<Response> {
         password,
         role: userRole,
         roles: validatedRoles,
+        contentClasses: Array.isArray(contentClasses) ? contentClasses : [],
         status: userStatus,
       },
     })
@@ -157,6 +159,7 @@ export async function POST(request: Request): Promise<Response> {
         email: newUser.email,
         role: newUser.role,
         roles: newUser.roles || [newUser.role],
+        contentClasses: Array.isArray(newUser.contentClasses) ? newUser.contentClasses : [],
         status: newUser.status,
         createdAt: newUser.createdAt,
       },
