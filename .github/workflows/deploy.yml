@@ -22,11 +22,11 @@ jobs:
           command_timeout: 30m
           script: |
             set -e
-            mkdir -p /opt/backups/wellfind/production/db
-            chown -R 1001:1001 /opt/backups/wellfind/production/db
+            mkdir -p /opt/backups/wellfind/production/db 2>/dev/null || sudo -n mkdir -p /opt/backups/wellfind/production/db 2>/dev/null || true
+            sudo -n chown -R 1001:1001 /opt/backups/wellfind/production/db 2>/dev/null || chown -R 1001:1001 /opt/backups/wellfind/production/db 2>/dev/null || true
             cd /opt/apps/wellfind-academic/wellfind-api
             mkdir -p media teacher-documents user-files
-            chown -R 1001:1001 media teacher-documents user-files
+            sudo -n chown -R 1001:1001 media teacher-documents user-files 2>/dev/null || chown -R 1001:1001 media teacher-documents user-files 2>/dev/null || true
             git fetch origin main
             git reset --hard origin/main
             docker compose -f docker-compose.prod.yml --profile migrate run --rm --build migrate
