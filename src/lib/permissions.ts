@@ -25,6 +25,7 @@ export const MODULES = [
   'users',
   'courses',
   'question_papers',
+  'study_materials',
 ] as const
 export type Module = (typeof MODULES)[number]
 export type Level = 'read' | 'write'
@@ -44,11 +45,13 @@ export const MODULE_LABELS: Record<Module, string> = {
   users: 'User management',
   courses: 'Course Management',
   question_papers: 'Question Papers',
+  study_materials: 'Study Materials',
 }
 
 export const STAFF_ROLES = [
   'assessment_manager',
   'course_manager',
+  'content_manager',
   'operations_manager',
   'student_counselor',
   'teacher_coordinator',
@@ -70,6 +73,11 @@ export const ROLE_DEFINITIONS: Record<StaffRole, { label: string; summary: strin
     label: 'Course Manager',
     summary: 'Manages online courses, roadmaps, curriculum categories, video materials, quizzes and course analytics. Dedicated studio workspace.',
     grants: { dashboard: 'write', courses: 'write' },
+  },
+  content_manager: {
+    label: 'Content Manager',
+    summary: 'Academic Content Manager: creates & organizes class-wise and board-wise study materials, notes, and learning resources. Dedicated content studio.',
+    grants: { dashboard: 'write', study_materials: 'write' },
   },
   operations_manager: {
     label: 'Operations Manager',
@@ -216,6 +224,7 @@ export function moduleForPath(pathname: string): Module | Module[] {
   if (starts('/api/teacher-allocations')) return 'allocation'
   if (starts('/api/teacher-enquiries')) return 'teacher_inquiries'
   if (starts('/api/courses') || starts('/api/admin/courses')) return 'courses'
+  if (starts('/api/study-materials') || starts('/api/admin/study-materials')) return 'study_materials'
   if (starts('/api/teachers')) return 'teachers'
   return 'users'
 }
