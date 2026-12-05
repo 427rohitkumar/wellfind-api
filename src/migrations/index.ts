@@ -20,6 +20,7 @@ import * as migration_20261205_194500_question_paper_subject_topic from './20261
 import * as migration_20261205_213000_test_categories_paper_teachers from './20261205_213000_test_categories_paper_teachers';
 import * as migration_20261205_233000_teacher_papers_online_class_tests from './20261205_233000_teacher_papers_online_class_tests';
 import * as migration_20261205_235500_syllabus_chapters_paper_library from './20261205_235500_syllabus_chapters_paper_library';
+import * as migration_20261206_010000_study_material_content from './20261206_010000_study_material_content';
 
 export const migrations = [
   {
@@ -131,5 +132,10 @@ export const migrations = [
     up: migration_20261205_235500_syllabus_chapters_paper_library.up,
     down: migration_20261205_235500_syllabus_chapters_paper_library.down,
     name: '20261205_235500_syllabus_chapters_paper_library',
+  },
+  {
+    up: migration_20261206_010000_study_material_content.up,
+    down: migration_20261206_010000_study_material_content.down,
+    name: '20261206_010000_study_material_content',
   },
 ];

@@ -1,17 +1,20 @@
 import { apiError, apiSuccess, handleRouteError, requireActiveUser } from '@/lib/api'
 import { canWrite } from '@/lib/permissions'
+import { resolveStudyActor } from '@/services/studyMaterialService'
 import {
   listOwnDocuments,
   uploadAvatar,
   uploadDocument,
   uploadCourseThumbnail,
   uploadCourseVideo,
+  uploadStudyImage,
 } from '@/services/uploadService'
 
 /**
  * POST /api/uploads (multipart/form-data) for any signed-in user (admin or teacher).
  *   file     the file
- *   purpose  "avatar" | "document" | "course-thumbnail" | "course-video"
+ *   purpose  "avatar" | "document" | "course-thumbnail" | "course-video" | "study-image"
+ *            (study-image is a diagram inside a study note: study material editors and approved teachers)
  *            (course purposes also need write access to the `courses` module)
  *   label, category  optional, documents only
  */
@@ -37,9 +40,15 @@ export async function POST(request: Request): Promise<Response> {
       return apiSuccess(await uploadCourseVideo(formData), 'Intro video uploaded to Cloudinary successfully.', 201)
     }
 
+    if (purpose === 'study-image') {
+      const actor = await resolveStudyActor(request)
+      if (!actor.ok) return actor.response
+      return apiSuccess(await uploadStudyImage(auth.payload, auth.user, formData), 'Image uploaded.', 201)
+    }
+
     if (purpose === 'avatar') return apiSuccess(await uploadAvatar(auth.payload, auth.user, formData), 'Profile photo updated.', 201)
     if (purpose === 'document') return apiSuccess(await uploadDocument(auth.payload, auth.user, formData), 'File uploaded.', 201)
-    return apiError("purpose must be 'avatar', 'document', 'course-thumbnail', or 'course-video'.", 400, [{ field: 'purpose', message: 'Invalid purpose.' }])
+    return apiError("purpose must be 'avatar', 'document', 'course-thumbnail', 'course-video' or 'study-image'.", 400, [{ field: 'purpose', message: 'Invalid purpose.' }])
   } catch (err: unknown) {
     return handleRouteError(err, 'Failed to upload the file.')
   }

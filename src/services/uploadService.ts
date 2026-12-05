@@ -4,7 +4,7 @@ import type { AuthUserRecord } from '@/lib/api'
 import { ServiceError } from '@/services/studentService'
 import { findTeacherProfileForUser } from '@/services/teacherAllocationService'
 import { canRead } from '@/lib/permissions'
-import { cloudinaryRootFolder } from '@/lib/cloudinaryAdapter'
+import { cloudinaryRootFolder, ensureCloudinaryConfigured, isCloudinaryConfigured } from '@/lib/cloudinaryAdapter'
 
 let cloudinaryConfigured = false
 function ensureConfiguredCloudinary() {
@@ -49,7 +49,7 @@ function safeName(original: string, kind: Kind) {
   return `${base}.${EXT[kind]}`
 }
 
-async function readFile(formData: FormData, purpose: 'avatar' | 'document') {
+async function readFile(formData: FormData, purpose: 'avatar' | 'document', imageMessage = 'Profile photos must be a JPG, PNG or WebP image.') {
   const value = formData.get('file')
   if (!(value instanceof File) || value.size === 0) throw bad('file', 'Choose a file to upload.')
   const max = purpose === 'avatar' ? MAX_AVATAR_BYTES : MAX_DOCUMENT_BYTES
@@ -57,7 +57,7 @@ async function readFile(formData: FormData, purpose: 'avatar' | 'document') {
   const buffer = Buffer.from(await value.arrayBuffer())
   const kind = sniffKind(buffer)
   if (!kind || (purpose === 'avatar' && kind === 'pdf')) {
-    throw bad('file', purpose === 'avatar' ? 'Profile photos must be a JPG, PNG or WebP image.' : 'Allowed files: PDF, JPG, PNG or WebP.')
+    throw bad('file', purpose === 'avatar' ? imageMessage : 'Allowed files: PDF, JPG, PNG or WebP.')
   }
   return { buffer, kind, original: value.name }
 }
@@ -111,6 +111,33 @@ export async function removeAvatar(payload: Payload, user: AuthUserRecord) {
   await removeOldAvatar(payload, me?.avatar, user.id)
   if (profile?.avatar) await removeOldAvatar(payload, profile.avatar, user.id)
   return { avatar: null }
+}
+
+/**
+ * A diagram or picture inside a study note. It is public, like the note, and is stored on Cloudinary.
+ * Only a development or test server without Cloudinary settings keeps it in the media collection.
+ */
+export async function uploadStudyImage(payload: Payload, user: AuthUserRecord, formData: FormData) {
+  const { buffer, kind, original } = await readFile(formData, 'avatar', 'Note images must be JPG, PNG or WebP.')
+  if (isCloudinaryConfigured()) {
+    ensureCloudinaryConfigured()
+    const result = await new Promise<any>((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream(
+        { folder: `${cloudinaryRootFolder()}/study-materials`, resource_type: 'image' },
+        (err, res) => (err ? reject(new ServiceError(err.message || 'Image upload failed.', 502)) : resolve(res)),
+      )
+      stream.end(buffer)
+    })
+    return { url: result.secure_url as string }
+  }
+  if (process.env.NODE_ENV === 'production') throw new ServiceError('Picture upload is not set up on the server (Cloudinary).', 503)
+  const created = await (payload as any).create({
+    collection: 'media',
+    data: { alt: original.replace(/\.[^.]*$/, '').slice(0, 160) || 'Study note image', kind: 'other', owner: user.id },
+    file: { data: buffer, name: `study-${Date.now()}-${safeName(original, kind)}`, mimetype: MIME[kind], size: buffer.length },
+    overrideAccess: true,
+  })
+  return { url: created.url as string }
 }
 
 export async function uploadDocument(payload: Payload, user: AuthUserRecord, formData: FormData) {

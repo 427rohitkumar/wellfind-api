@@ -69,13 +69,18 @@ export async function renameChapter(payload: Payload, id: number, body: Doc) {
   if (!name) throw bad('name', 'Chapter name is required.')
   const others = await find(payload, { and: [{ board: { equals: chapter.board } }, { studentClass: { equals: chapter.studentClass } }] })
   if (others.some((c) => c.id !== id && samePlace(c, view(chapter)) && String(c.name).toLowerCase() === name.toLowerCase())) throw new ServiceError('This chapter is already in the list.', 409)
-  return view(await (payload as any).update({ collection: 'syllabus-chapters', id, data: { name }, depth: 0, overrideAccess: true }))
+  const saved = view(await (payload as any).update({ collection: 'syllabus-chapters', id, data: { name }, depth: 0, overrideAccess: true }))
+  // Study notes show the chapter name, so they follow the new one.
+  await (payload as any).update({ collection: 'study-materials', where: { chapter: { equals: id } }, data: { chapterTitle: name }, depth: 0, overrideAccess: true })
+  return saved
 }
 
 export async function deleteChapter(payload: Payload, id: number) {
   await load(payload, id)
   const used = await (payload as any).count({ collection: 'question-papers', where: { chapters: { in: [id] } }, overrideAccess: true })
   if (used.totalDocs) throw new ServiceError(`${used.totalDocs} question paper(s) use this chapter. Rename it instead.`, 409)
+  const notes = await (payload as any).count({ collection: 'study-materials', where: { chapter: { equals: id } }, overrideAccess: true })
+  if (notes.totalDocs) throw new ServiceError(`${notes.totalDocs} study note(s) use this chapter. Rename it instead.`, 409)
   await (payload as any).delete({ collection: 'syllabus-chapters', id, overrideAccess: true })
   return { id }
 }

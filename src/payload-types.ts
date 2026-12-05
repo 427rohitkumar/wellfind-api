@@ -830,33 +830,74 @@ export interface SyllabusChapter {
 export interface StudyMaterial {
   id: number;
   title: string;
-  board: 'CBSE' | 'ICSE' | 'Bihar Board' | 'Wellfind Kids';
-  studentClass:
-    | 'Nursery'
-    | 'LKG'
-    | 'UKG'
-    | 'Class 1'
-    | 'Class 2'
-    | 'Class 3'
-    | 'Class 4'
-    | 'Class 5'
-    | 'Class 6'
-    | 'Class 7'
-    | 'Class 8'
-    | 'Class 9'
-    | 'Class 10';
-  subject: string;
+  track: 'school' | 'course';
+  /**
+   * School material only.
+   */
+  board?: ('CBSE' | 'ICSE' | 'Bihar Board' | 'Wellfind Kids') | null;
+  /**
+   * School material only.
+   */
+  studentClass?:
+    | (
+        | 'Nursery'
+        | 'LKG'
+        | 'UKG'
+        | 'Class 1'
+        | 'Class 2'
+        | 'Class 3'
+        | 'Class 4'
+        | 'Class 5'
+        | 'Class 6'
+        | 'Class 7'
+        | 'Class 8'
+        | 'Class 9'
+        | 'Class 10'
+      )
+    | null;
+  /**
+   * School material only.
+   */
+  subject?: string | null;
+  chapter?: (number | null) | SyllabusChapter;
+  /**
+   * Online courses, e.g. Coding.
+   */
+  courseCategory?: string | null;
+  courseName?: string | null;
+  /**
+   * Chapter number, or lesson number in a course.
+   */
   chapterNumber?: number | null;
   chapterTitle: string;
-  contentType: 'Chapter Notes' | 'Worksheet' | 'Formula Sheet' | 'Revision Guide' | 'Activity Pack';
+  contentType: 'Chapter Notes' | 'Worksheet' | 'Formula Sheet' | 'Revision Guide' | 'Activity Pack' | 'Video Lesson';
   summary?: string | null;
+  /**
+   * Note HTML.
+   */
   body?: string | null;
+  /**
+   * List of { title, videoId } YouTube videos.
+   */
+  videos?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  /**
+   * Old pasted links; the editor no longer adds them.
+   */
   attachmentUrl?: string | null;
   status: 'draft' | 'pending_review' | 'published' | 'rejected';
-  /**
-   * Canonical key (board::class::subject::chapter::type) to prevent duplicate published master content.
-   */
   slotKey?: string | null;
+  /**
+   * Equals slotKey while published, so one chapter and type has one published note.
+   */
+  publishedSlot?: string | null;
   createdBy?: (number | null) | User;
   createdByName?: string | null;
   createdByRole?: string | null;
@@ -2570,17 +2611,23 @@ export interface SyllabusChaptersSelect<T extends boolean = true> {
  */
 export interface StudyMaterialsSelect<T extends boolean = true> {
   title?: T;
+  track?: T;
   board?: T;
   studentClass?: T;
   subject?: T;
+  chapter?: T;
+  courseCategory?: T;
+  courseName?: T;
   chapterNumber?: T;
   chapterTitle?: T;
   contentType?: T;
   summary?: T;
   body?: T;
+  videos?: T;
   attachmentUrl?: T;
   status?: T;
   slotKey?: T;
+  publishedSlot?: T;
   createdBy?: T;
   createdByName?: T;
   createdByRole?: T;
