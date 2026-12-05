@@ -160,8 +160,10 @@ export function isStaffUser(user: UserLike): boolean {
   return userAssignedRoles(user).some((r) => r === 'super_admin' || isStaffRole(r))
 }
 
-function grantForRole(role: string, module: Module): Level | null {
+function grantForRole(role: string, module: Module, assigned: string[]): Level | null {
   if (role === 'super_admin') return 'write'
+  // An Assessment Manager who is also a teacher may assign and schedule tests.
+  if (role === 'assessment_manager' && module === 'tests' && assigned.includes('teacher')) return 'write'
   if (isStaffRole(role)) return ROLE_DEFINITIONS[role].grants[module] ?? null
   return null
 }
@@ -172,11 +174,11 @@ export function levelOf(user: UserLike, module: Module, activeRole?: string | nu
   const assigned = userAssignedRoles(user)
   if (activeRole) {
     if (!assigned.includes(activeRole)) return null
-    return grantForRole(activeRole, module)
+    return grantForRole(activeRole, module, assigned)
   }
   let best: Level | null = null
   for (const r of assigned) {
-    const g = grantForRole(r, module)
+    const g = grantForRole(r, module, assigned)
     if (g === 'write') return 'write'
     if (g === 'read') best = 'read'
   }

@@ -16,6 +16,10 @@ import * as migration_20261203_032000_question_papers_and_assessment_manager fro
 import * as migration_20261203_042500_online_test_link_and_papers from './20261203_042500_online_test_link_and_papers';
 import * as migration_20261204_181500_teacher_doc_verification from './20261204_181500_teacher_doc_verification';
 import * as migration_20261205_045000_content_manager_and_study_materials from './20261205_045000_content_manager_and_study_materials';
+import * as migration_20261205_194500_question_paper_subject_topic from './20261205_194500_question_paper_subject_topic';
+import * as migration_20261205_213000_test_categories_paper_teachers from './20261205_213000_test_categories_paper_teachers';
+import * as migration_20261205_233000_teacher_papers_online_class_tests from './20261205_233000_teacher_papers_online_class_tests';
+import * as migration_20261205_235500_syllabus_chapters_paper_library from './20261205_235500_syllabus_chapters_paper_library';
 
 export const migrations = [
   {
@@ -107,5 +111,25 @@ export const migrations = [
     up: migration_20261205_045000_content_manager_and_study_materials.up,
     down: migration_20261205_045000_content_manager_and_study_materials.down,
     name: '20261205_045000_content_manager_and_study_materials',
+  },
+  {
+    up: migration_20261205_194500_question_paper_subject_topic.up,
+    down: migration_20261205_194500_question_paper_subject_topic.down,
+    name: '20261205_194500_question_paper_subject_topic',
+  },
+  {
+    up: migration_20261205_213000_test_categories_paper_teachers.up,
+    down: migration_20261205_213000_test_categories_paper_teachers.down,
+    name: '20261205_213000_test_categories_paper_teachers',
+  },
+  {
+    up: migration_20261205_233000_teacher_papers_online_class_tests.up,
+    down: migration_20261205_233000_teacher_papers_online_class_tests.down,
+    name: '20261205_233000_teacher_papers_online_class_tests',
+  },
+  {
+    up: migration_20261205_235500_syllabus_chapters_paper_library.up,
+    down: migration_20261205_235500_syllabus_chapters_paper_library.down,
+    name: '20261205_235500_syllabus_chapters_paper_library',
   },
 ];

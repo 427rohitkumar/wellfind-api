@@ -1,6 +1,7 @@
 import { getPayload } from 'payload'
 import config from '@payload-config'
 import { apiError, apiSuccess, handleRouteError, parseJsonObject } from '@/lib/api'
+import { findClassTestByToken, verifyClassTest } from '@/services/classTestOnlineService'
 import { verifyPublicOnlineTest } from '@/services/enquiryTestService'
 
 export const dynamic = 'force-dynamic'
@@ -18,7 +19,10 @@ export async function POST(request: Request, context: Ctx): Promise<Response> {
       return apiError('Registered mobile number and 4-digit access PIN are required.', 400)
     }
     const payload = await getPayload({ config })
-    const data = await verifyPublicOnlineTest(payload, token, phone, pin)
+    const classTest = await findClassTestByToken(payload, token)
+    const data = classTest
+      ? await verifyClassTest(payload, classTest, phone, pin)
+      : await verifyPublicOnlineTest(payload, token, phone, pin)
     return apiSuccess(data, 'Test verified.')
   } catch (err: unknown) {
     return handleRouteError(err, 'Could not verify online test.')

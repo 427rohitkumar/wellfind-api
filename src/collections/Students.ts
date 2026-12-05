@@ -112,6 +112,12 @@ export const Students: CollectionConfig = {
       index: true,
     },
     {
+      name: 'board',
+      label: 'School Board',
+      type: 'text',
+      maxLength: 40,
+    },
+    {
       name: 'subjects',
       label: 'Required Subjects',
       type: 'array',

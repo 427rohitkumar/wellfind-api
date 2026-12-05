@@ -79,6 +79,8 @@ export interface Config {
     'student-test-report-shares': StudentTestReportShare;
     'enquiry-tests': EnquiryTest;
     'question-papers': QuestionPaper;
+    'syllabus-chapters': SyllabusChapter;
+    'study-materials': StudyMaterial;
     'teaching-sessions': TeachingSession;
     'teacher-feedbacks': TeacherFeedback;
     'teacher-payouts': TeacherPayout;
@@ -123,6 +125,8 @@ export interface Config {
     'student-test-report-shares': StudentTestReportSharesSelect<false> | StudentTestReportSharesSelect<true>;
     'enquiry-tests': EnquiryTestsSelect<false> | EnquiryTestsSelect<true>;
     'question-papers': QuestionPapersSelect<false> | QuestionPapersSelect<true>;
+    'syllabus-chapters': SyllabusChaptersSelect<false> | SyllabusChaptersSelect<true>;
+    'study-materials': StudyMaterialsSelect<false> | StudyMaterialsSelect<true>;
     'teaching-sessions': TeachingSessionsSelect<false> | TeachingSessionsSelect<true>;
     'teacher-feedbacks': TeacherFeedbacksSelect<false> | TeacherFeedbacksSelect<true>;
     'teacher-payouts': TeacherPayoutsSelect<false> | TeacherPayoutsSelect<true>;
@@ -206,6 +210,7 @@ export interface User {
     | 'super_admin'
     | 'assessment_manager'
     | 'course_manager'
+    | 'content_manager'
     | 'operations_manager'
     | 'student_counselor'
     | 'teacher_coordinator'
@@ -222,6 +227,7 @@ export interface User {
         | 'super_admin'
         | 'assessment_manager'
         | 'course_manager'
+        | 'content_manager'
         | 'operations_manager'
         | 'student_counselor'
         | 'teacher_coordinator'
@@ -230,6 +236,26 @@ export interface User {
         | 'support_executive'
         | 'teacher'
         | 'student'
+      )[]
+    | null;
+  /**
+   * Optional class allocation for Content Managers. Empty = all classes.
+   */
+  contentClasses?:
+    | (
+        | 'Nursery'
+        | 'LKG'
+        | 'UKG'
+        | 'Class 1'
+        | 'Class 2'
+        | 'Class 3'
+        | 'Class 4'
+        | 'Class 5'
+        | 'Class 6'
+        | 'Class 7'
+        | 'Class 8'
+        | 'Class 9'
+        | 'Class 10'
       )[]
     | null;
   fullName?: string | null;
@@ -438,6 +464,7 @@ export interface Student {
   alternatePhoneNumber?: string | null;
   parentEmail?: string | null;
   studentClass: string;
+  board?: string | null;
   subjects: {
     subject: string;
     id?: string | null;
@@ -732,9 +759,25 @@ export interface QuestionPaper {
   id: number;
   code: string;
   title: string;
+  testCategory: 'growth_checkup' | 'academic';
+  /**
+   * Academic papers only.
+   */
+  testType?: ('weekly' | 'monthly' | 'unit' | 'term' | 'half_yearly' | 'annual' | 'practice' | 'other') | null;
+  /**
+   * Academic papers only, e.g. 2026-27.
+   */
+  academicSession?: string | null;
   studentClass: string;
+  /**
+   * Academic papers only.
+   */
+  board?: string | null;
+  subject?: string | null;
+  chapters?: (number | SyllabusChapter)[] | null;
+  topic?: string | null;
   mode: 'both' | 'physical' | 'digital';
-  status: 'draft' | 'published' | 'archived';
+  status: 'draft' | 'pending_review' | 'published' | 'rejected' | 'archived';
   durationMinutes?: number | null;
   totalMarks?: number | null;
   instructions?: string | null;
@@ -748,6 +791,79 @@ export interface QuestionPaper {
     | boolean
     | null;
   createdBy?: (number | null) | User;
+  /**
+   * Set when a teacher made this paper.
+   */
+  ownerTeacher?: (number | null) | User;
+  reviewNote?: string | null;
+  reviewedBy?: (number | null) | User;
+  reviewedAt?: string | null;
+  /**
+   * Teacher papers: none, requested, shared or declined. Published staff papers are always in the library.
+   */
+  libraryStatus?: string | null;
+  libraryNote?: string | null;
+  /**
+   * Teachers who can use this paper with their own students.
+   */
+  assignedTeachers?: (number | User)[] | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "syllabus-chapters".
+ */
+export interface SyllabusChapter {
+  id: number;
+  board: string;
+  studentClass: string;
+  subject: string;
+  name: string;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "study-materials".
+ */
+export interface StudyMaterial {
+  id: number;
+  title: string;
+  board: 'CBSE' | 'ICSE' | 'Bihar Board' | 'Wellfind Kids';
+  studentClass:
+    | 'Nursery'
+    | 'LKG'
+    | 'UKG'
+    | 'Class 1'
+    | 'Class 2'
+    | 'Class 3'
+    | 'Class 4'
+    | 'Class 5'
+    | 'Class 6'
+    | 'Class 7'
+    | 'Class 8'
+    | 'Class 9'
+    | 'Class 10';
+  subject: string;
+  chapterNumber?: number | null;
+  chapterTitle: string;
+  contentType: 'Chapter Notes' | 'Worksheet' | 'Formula Sheet' | 'Revision Guide' | 'Activity Pack';
+  summary?: string | null;
+  body?: string | null;
+  attachmentUrl?: string | null;
+  status: 'draft' | 'pending_review' | 'published' | 'rejected';
+  /**
+   * Canonical key (board::class::subject::chapter::type) to prevent duplicate published master content.
+   */
+  slotKey?: string | null;
+  createdBy?: (number | null) | User;
+  createdByName?: string | null;
+  createdByRole?: string | null;
+  reviewedBy?: (number | null) | User;
+  reviewedByName?: string | null;
+  reviewedAt?: string | null;
+  rejectionReason?: string | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -1091,6 +1207,10 @@ export interface TeacherDocument {
    * Human-readable description of the uploaded document.
    */
   alt: string;
+  verificationStatus?: ('pending' | 'approved' | 'rejected') | null;
+  rejectionReason?: string | null;
+  verifiedBy?: (number | null) | User;
+  verifiedAt?: string | null;
   prefix?: string | null;
   _objectKey?: string | null;
   updatedAt: string;
@@ -1369,6 +1489,36 @@ export interface AllocationWork {
   marks?: number | null;
   maxMarks?: number | null;
   feedback?: string | null;
+  questionPaper?: (number | null) | QuestionPaper;
+  /**
+   * Set for online class tests: the student link.
+   */
+  onlineToken?: string | null;
+  onlinePin?: string | null;
+  /**
+   * Online tests open at this time.
+   */
+  scheduledAt?: string | null;
+  onlineStartedAt?: string | null;
+  answers?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  objectiveScore?: number | null;
+  subjectiveMarks?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
   submittedAt?: string | null;
   gradedAt?: string | null;
   updatedAt: string;
@@ -1847,6 +1997,14 @@ export interface PayloadLockedDocument {
         value: number | QuestionPaper;
       } | null)
     | ({
+        relationTo: 'syllabus-chapters';
+        value: number | SyllabusChapter;
+      } | null)
+    | ({
+        relationTo: 'study-materials';
+        value: number | StudyMaterial;
+      } | null)
+    | ({
         relationTo: 'teaching-sessions';
         value: number | TeachingSession;
       } | null)
@@ -1995,6 +2153,7 @@ export interface PayloadMigration {
 export interface UsersSelect<T extends boolean = true> {
   role?: T;
   roles?: T;
+  contentClasses?: T;
   fullName?: T;
   phone?: T;
   gender?: T;
@@ -2122,6 +2281,7 @@ export interface StudentsSelect<T extends boolean = true> {
   alternatePhoneNumber?: T;
   parentEmail?: T;
   studentClass?: T;
+  board?: T;
   subjects?:
     | T
     | {
@@ -2367,7 +2527,14 @@ export interface EnquiryTestsSelect<T extends boolean = true> {
 export interface QuestionPapersSelect<T extends boolean = true> {
   code?: T;
   title?: T;
+  testCategory?: T;
+  testType?: T;
+  academicSession?: T;
   studentClass?: T;
+  board?: T;
+  subject?: T;
+  chapters?: T;
+  topic?: T;
   mode?: T;
   status?: T;
   durationMinutes?: T;
@@ -2375,6 +2542,52 @@ export interface QuestionPapersSelect<T extends boolean = true> {
   instructions?: T;
   sections?: T;
   createdBy?: T;
+  ownerTeacher?: T;
+  reviewNote?: T;
+  reviewedBy?: T;
+  reviewedAt?: T;
+  libraryStatus?: T;
+  libraryNote?: T;
+  assignedTeachers?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "syllabus-chapters_select".
+ */
+export interface SyllabusChaptersSelect<T extends boolean = true> {
+  board?: T;
+  studentClass?: T;
+  subject?: T;
+  name?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "study-materials_select".
+ */
+export interface StudyMaterialsSelect<T extends boolean = true> {
+  title?: T;
+  board?: T;
+  studentClass?: T;
+  subject?: T;
+  chapterNumber?: T;
+  chapterTitle?: T;
+  contentType?: T;
+  summary?: T;
+  body?: T;
+  attachmentUrl?: T;
+  status?: T;
+  slotKey?: T;
+  createdBy?: T;
+  createdByName?: T;
+  createdByRole?: T;
+  reviewedBy?: T;
+  reviewedByName?: T;
+  reviewedAt?: T;
+  rejectionReason?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -2532,6 +2745,14 @@ export interface AllocationWorkSelect<T extends boolean = true> {
   marks?: T;
   maxMarks?: T;
   feedback?: T;
+  questionPaper?: T;
+  onlineToken?: T;
+  onlinePin?: T;
+  scheduledAt?: T;
+  onlineStartedAt?: T;
+  answers?: T;
+  objectiveScore?: T;
+  subjectiveMarks?: T;
   submittedAt?: T;
   gradedAt?: T;
   updatedAt?: T;
@@ -2544,6 +2765,10 @@ export interface AllocationWorkSelect<T extends boolean = true> {
 export interface TeacherDocumentsSelect<T extends boolean = true> {
   owner?: T;
   alt?: T;
+  verificationStatus?: T;
+  rejectionReason?: T;
+  verifiedBy?: T;
+  verifiedAt?: T;
   prefix?: T;
   _objectKey?: T;
   updatedAt?: T;

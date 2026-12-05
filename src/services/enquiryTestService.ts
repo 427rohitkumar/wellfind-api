@@ -1,11 +1,15 @@
-import { randomBytes } from 'crypto'
+import { randomBytes, randomInt } from 'crypto'
 import type { Payload } from 'payload'
 import type { AuthUserRecord } from '@/lib/api'
 import { getPublicWebBaseUrl } from '@/lib/api'
 import { capturePayment, createOrder, fetchPayment, getRazorpayConfig, verifyCheckoutSignature, type RazorpayPayment } from '@/lib/razorpay'
 import { testModes, testPaymentStatuses, testStatuses, type TestMode, type TestStatus } from '@/collections/EnquiryTests'
+import { gradeOnlineAnswers } from '@/lib/onlineGrading'
+import { clearLinkFailures, isLinkLocked, onlineWindow, recordLinkFailure, SUBMIT_GRACE_MS } from '@/lib/onlineTestWindow'
+import { normalizePhone10, normalizeWhatsappPhone } from '@/lib/phone'
 import { extractRelationId, extractSubjectNames, isKidsClass, parsePaginationParams, parsePositiveIntId } from '@/lib/studentValidation'
 import { ServiceError } from '@/services/studentService'
+import { pushTestAssigned } from '@/services/pushEvents'
 import { snapshotAssessmentTerms } from '@/services/finance/assessmentFinanceService'
 import { postLedgerEntry } from '@/services/finance/ledgerService'
 import { toPaise } from '@/services/finance/money'
@@ -80,7 +84,7 @@ function computeTestShare(doc: Record<string, any>) {
   }
 }
 
-function serializeQuestionPaperDoc(qp: Record<string, any> | null, stripKeys = false) {
+export function serializeQuestionPaperDoc(qp: Record<string, any> | null, stripKeys = false) {
   if (!qp || typeof qp !== 'object') return null
   const sections = Array.isArray(qp.sections)
     ? qp.sections.map((s: any) => ({
@@ -110,6 +114,9 @@ function serializeQuestionPaperDoc(qp: Record<string, any> | null, stripKeys = f
     code: qp.code,
     title: qp.title,
     studentClass: qp.studentClass,
+    subject: qp.subject || '',
+    topic: qp.topic || '',
+    testCategory: qp.testCategory ?? 'growth_checkup',
     mode: qp.mode,
     durationMinutes: Number(qp.durationMinutes || 45),
     totalMarks: Number(qp.totalMarks || 100),
@@ -135,6 +142,7 @@ export function serializeTest(doc: Record<string, any>) {
     questionPaper: serializeQuestionPaperDoc(qpObj, false),
     onlineTest: {
       hasLink: Boolean(ot.token),
+      window: doc.mode === 'digital' && qpObj ? onlineWindow(doc.scheduledAt, qpObj.durationMinutes) : null,
       token: ot.token ?? null,
       accessPin: ot.accessPin ?? null,
       generatedAt: ot.generatedAt ?? null,
@@ -436,6 +444,7 @@ export async function updateTest(payload: Payload, id: number, body: Record<stri
       if (!qpId) throw bad('questionPaper', 'Invalid question paper ID.')
       const qp = await (payload as any).findByID({ collection: 'question-papers', id: qpId, depth: 0, disableErrors: true, overrideAccess: true })
       if (!qp) throw bad('questionPaper', 'Question paper not found.')
+      if (qp.testCategory === 'academic') throw bad('questionPaper', 'Choose a Growth Check-up paper for an admission test.')
       data.questionPaper = qpId
     }
   }
@@ -494,6 +503,18 @@ export async function updateTest(payload: Payload, id: number, body: Record<stri
   if (events.length) data.history = [...(Array.isArray(doc.history) ? doc.history : []), ...events]
 
   await (payload as any).update({ collection: 'enquiry-tests', id, data, overrideAccess: true })
+
+  // Tell the teacher when a booked test becomes theirs, or its time changes.
+  const after = { ...doc, ...data } as Record<string, any>
+  const teacherId = extractRelationId(after.tester)
+  if (after.status === 'scheduled' && teacherId && (data.status === 'scheduled' || data.tester !== undefined || data.scheduledAt !== undefined)) {
+    pushTestAssigned(payload, teacherId, {
+      id,
+      mode: after.mode,
+      scheduledAt: after.scheduledAt,
+      studentName: typeof doc.studentEnquiry === 'object' ? doc.studentEnquiry?.name : undefined,
+    })
+  }
 
   // Keep the enquiry's own test summary in step for its detail page.
   const enquiryId = extractRelationId(doc.studentEnquiry)
@@ -627,13 +648,6 @@ export async function listTesters(payload: Payload) {
     if (typeof uid === 'number') nameByUser.set(uid, p.name)
   }
   return users.map((u) => ({ id: u.id, email: u.email, role: u.role, name: nameByUser.get(u.id) || String(u.email).split('@')[0] }))
-}
-
-function normalizeWhatsappPhone(raw: unknown): string {
-  const digits = String(raw || '').replace(/\D/g, '')
-  if (digits.length === 10) return `91${digits}`
-  if (digits.length >= 11 && digits.length <= 15) return digits
-  return ''
 }
 
 function buildPaymentShareData(doc: Record<string, any>, request?: Request) {
@@ -885,57 +899,81 @@ export async function handleEnquiryTestWebhookEvent(
 
 /* -------------------- Teacher Online Link & Evaluation -------------------- */
 
-const normalizePhone10 = (v: unknown): string => {
-  const digits = String(v ?? '').replace(/\D/g, '')
-  return digits.length >= 10 ? digits.slice(-10) : digits
-}
-
-/** Allocated teacher generates a secure 48-char link + 4-digit PIN for an online test. */
-export async function generateTesterOnlineLink(
-  payload: Payload,
-  user: AuthUserRecord,
-  id: number,
-  request?: Request,
-) {
-  const doc = await ownTest(payload, user, id)
+/** Creates (once) the secure link + 4-digit PIN of an online test and returns what must be sent to the student. */
+async function ensureOnlineLink(payload: Payload, doc: Record<string, any>, user: AuthUserRecord, request?: Request) {
   if (doc.mode !== 'digital') {
     throw new ServiceError('Online test link can only be generated for Online (Digital) tests.', 400)
   }
   if (!extractRelationId(doc.questionPaper)) {
-    throw new ServiceError('No question paper is assigned to this test yet. Ask admin to assign a question paper first.', 400)
+    throw new ServiceError('No question paper is assigned to this test yet. Assign a question paper first.', 400)
   }
 
   const ot = (doc.onlineTest ?? {}) as Record<string, any>
-  const token = ot.token || randomBytes(24).toString('hex')
-  const accessPin = ot.accessPin || String(Math.floor(1000 + Math.random() * 9000))
-  const generatedAt = ot.generatedAt || new Date().toISOString()
+  const token: string = ot.token || randomBytes(24).toString('hex')
+  const accessPin: string = ot.accessPin || String(randomInt(1000, 10000))
 
   if (!ot.token || !ot.accessPin) {
     await (payload as any).update({
       collection: 'enquiry-tests',
-      id,
+      id: doc.id,
       data: {
         onlineTest: {
           ...ot,
           token,
           accessPin,
-          generatedAt,
+          generatedAt: ot.generatedAt || new Date().toISOString(),
           submissionStatus: ot.submissionStatus || 'not_started',
         },
-        history: [...(Array.isArray(doc.history) ? doc.history : []), note('online_link_generated', user, 'Generated by teacher')],
+        history: [...(Array.isArray(doc.history) ? doc.history : []), note('online_link_generated', user, `Generated by ${user.role === 'teacher' ? 'teacher' : 'staff'}`)],
       },
       overrideAccess: true,
     })
   }
 
   const enquiry = doc.studentEnquiry && typeof doc.studentEnquiry === 'object' ? doc.studentEnquiry : null
+  const paper = doc.questionPaper && typeof doc.questionPaper === 'object' ? doc.questionPaper : null
+  const window = onlineWindow(doc.scheduledAt, paper?.durationMinutes)
+  const testUrl = `${getPublicWebBaseUrl(request)}/test/${token}`
+  const when = window
+    ? `${new Date(window.startsAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} (${window.durationMinutes} minutes)`
+    : 'To be confirmed'
+  const whatsappMessage = [
+    '*Wellfind Academic - Online Assessment Test*',
+    '',
+    `Namaste *${enquiry?.name ?? 'Student'}*,`,
+    `Test time: *${when}*`,
+    '',
+    `Test link: ${testUrl}`,
+    `Registered mobile: ${enquiry?.phoneNumber ?? ''}`,
+    `Access PIN: ${accessPin}`,
+    '',
+    '_The test opens only at the test time and can be submitted once._',
+  ].join('\n')
+
   return {
     token,
     accessPin,
-    testUrl: `${getPublicWebBaseUrl(request)}/test/${token}`,
+    testUrl,
     studentPhone: enquiry?.phoneNumber ?? null,
     studentName: enquiry?.name ?? null,
+    window,
+    whatsappMessage,
+    whatsappUrl: `https://wa.me/${normalizeWhatsappPhone(enquiry?.phoneNumber)}?text=${encodeURIComponent(whatsappMessage)}`,
   }
+}
+
+/** The allocated teacher gets the link of their own online test. */
+export async function generateTesterOnlineLink(payload: Payload, user: AuthUserRecord, id: number, request?: Request) {
+  return ensureOnlineLink(payload, await ownTest(payload, user, id), user, request)
+}
+
+/** Staff get the link of any booked online test, to send it to the student themselves. */
+export async function generateStaffOnlineLink(payload: Payload, id: number, admin: AuthUserRecord, request?: Request) {
+  const doc = await load(payload, id)
+  if (!TEACHER_VISIBLE.includes(doc.status as TestStatus)) {
+    throw new ServiceError('Schedule the test before creating its online link.', 409)
+  }
+  return ensureOnlineLink(payload, doc, admin, request)
 }
 
 async function loadTestByOnlineToken(payload: Payload, token: string) {
@@ -954,20 +992,28 @@ async function loadTestByOnlineToken(payload: Payload, token: string) {
 }
 
 async function verifyStudentCredentials(doc: Record<string, any>, phone: unknown, pin: unknown) {
+  const key = String(doc.onlineTest?.token || doc.id)
+  if (isLinkLocked(key)) throw new ServiceError('Too many wrong attempts. Try again after 15 minutes.', 429)
   const enquiry = doc.studentEnquiry && typeof doc.studentEnquiry === 'object' ? doc.studentEnquiry : null
   const expectedPhone = normalizePhone10(enquiry?.phoneNumber)
-  const givenPhone = normalizePhone10(phone)
-  if (!expectedPhone || givenPhone !== expectedPhone) {
-    throw new ServiceError('Registered mobile number does not match this student enquiry.', 403)
-  }
   const expectedPin = String(doc.onlineTest?.accessPin || '').trim()
-  const givenPin = String(pin || '').trim()
-  if (!expectedPin || givenPin !== expectedPin) {
-    throw new ServiceError('Invalid 4-digit access PIN.', 403)
+  if (!expectedPhone || normalizePhone10(phone) !== expectedPhone || !expectedPin || String(pin || '').trim() !== expectedPin) {
+    recordLinkFailure(key)
+    throw new ServiceError('The mobile number or 4-digit PIN is not correct.', 403)
   }
+  clearLinkFailures(key)
 }
 
-/** Public student verification: checks registered mobile + 4-digit PIN and returns question paper WITHOUT answer keys. */
+/** A cancelled or unbooked test cannot be opened or answered by the student. */
+function assertOnlineTestBooked(doc: Record<string, any>) {
+  if (doc.status === 'cancelled') throw new ServiceError('This test has been cancelled.', 409)
+  if (!TEACHER_VISIBLE.includes(doc.status as TestStatus)) throw new ServiceError('This test is not scheduled right now.', 409)
+}
+
+/**
+ * Public student verification: checks registered mobile + 4-digit PIN. The questions (without answer
+ * keys) are returned only inside the test time window; before and after it only the window is returned.
+ */
 export async function verifyPublicOnlineTest(
   payload: Payload,
   token: string,
@@ -975,8 +1021,8 @@ export async function verifyPublicOnlineTest(
   pin: unknown,
 ) {
   const doc = await loadTestByOnlineToken(payload, token)
-  if (doc.status === 'cancelled') throw new ServiceError('This test has been cancelled.', 400)
   await verifyStudentCredentials(doc, phone, pin)
+  assertOnlineTestBooked(doc)
 
   const qpId = extractRelationId(doc.questionPaper)
   if (!qpId) throw new ServiceError('Question paper is not attached to this test.', 400)
@@ -990,7 +1036,14 @@ export async function verifyPublicOnlineTest(
   if (!qpDoc) throw new ServiceError('Question paper not found.', 404)
 
   const ot = (doc.onlineTest ?? {}) as Record<string, any>
-  if ((ot.submissionStatus || 'not_started') === 'not_started') {
+  const submitted = ot.submissionStatus === 'submitted'
+  const window = onlineWindow(doc.scheduledAt, qpDoc.durationMinutes)
+  if (!window) throw new ServiceError('The test time is not set yet.', 409)
+  // A result entered by hand closes the link too.
+  const state = doc.status === 'report_ready' ? 'expired' : window.state
+  const open = !submitted && state === 'open'
+
+  if (open && (ot.submissionStatus || 'not_started') === 'not_started') {
     await (payload as any).update({
       collection: 'enquiry-tests',
       id: doc.id,
@@ -1006,19 +1059,21 @@ export async function verifyPublicOnlineTest(
   }
 
   const enquiry = doc.studentEnquiry && typeof doc.studentEnquiry === 'object' ? doc.studentEnquiry : null
+  const paper = serializeQuestionPaperDoc(qpDoc, true)!
   return {
     test: {
       id: doc.id,
       mode: doc.mode,
       studentName: enquiry?.name ?? 'Student',
       studentClass: enquiry?.studentClass ?? '',
-      submissionStatus: ot.submissionStatus === 'submitted' ? 'submitted' : 'in_progress',
+      submissionStatus: submitted ? 'submitted' : open ? 'in_progress' : (ot.submissionStatus ?? 'not_started'),
       submittedAt: ot.submittedAt ?? null,
       objectiveScore: ot.objectiveScore ?? null,
       totalScore: ot.totalScore ?? null,
       maxScore: ot.maxScore ?? null,
     },
-    paper: serializeQuestionPaperDoc(qpDoc, true),
+    window: { ...window, state },
+    paper: open ? paper : { ...paper, instructions: '', sections: [] },
   }
 }
 
@@ -1037,6 +1092,8 @@ export async function submitPublicOnlineTest(
   if (ot.submissionStatus === 'submitted') {
     throw new ServiceError('This test has already been submitted and is locked.', 409)
   }
+  assertOnlineTestBooked(doc)
+  if (doc.status === 'report_ready') throw new ServiceError('The result of this test is already final.', 409)
 
   const qpId = extractRelationId(doc.questionPaper)
   if (!qpId) throw new ServiceError('Question paper not found.', 404)
@@ -1049,41 +1106,17 @@ export async function submitPublicOnlineTest(
   })
   if (!qpDoc) throw new ServiceError('Question paper not found.', 404)
 
+  const window = onlineWindow(doc.scheduledAt, qpDoc.durationMinutes)
+  if (!window || window.state === 'not_started') throw new ServiceError('This test has not started yet.', 409)
+  if (Date.now() > new Date(window.endsAt).getTime() + SUBMIT_GRACE_MS) {
+    throw new ServiceError('The test time is over. This test has expired.', 410)
+  }
+
   const answers = answersInput && typeof answersInput === 'object' && !Array.isArray(answersInput)
     ? (answersInput as Record<string, any>)
     : {}
 
-  let objectiveScore = 0
-  let maxScore = 0
-  let hasSubjective = false
-
-  const sections = Array.isArray(qpDoc.sections) ? qpDoc.sections : []
-  sections.forEach((sec: any, sIdx: number) => {
-    const qs = Array.isArray(sec?.questions) ? sec.questions : []
-    qs.forEach((q: any, qIdx: number) => {
-      const marks = Math.max(0, Number(q?.marks || 0))
-      maxScore += marks
-      const isSubj =
-        q?.questionType === 'subjective' ||
-        ['short_answer', 'long_answer', 'practical'].includes(q?.subType || q?.pattern)
-      if (isSubj) {
-        hasSubjective = true
-        return
-      }
-      const key = `${sIdx}_${qIdx}`
-      const given = answers[key]
-      const expected = Array.isArray(q?.correctOptions) ? [...q.correctOptions].map(Number).sort() : []
-      if (expected.length === 0) return
-      const givenArr = Array.isArray(given)
-        ? given.map(Number).filter((n) => Number.isInteger(n)).sort()
-        : Number.isInteger(Number(given)) && given !== '' && given !== null && given !== undefined
-          ? [Number(given)]
-          : []
-      if (givenArr.length === expected.length && givenArr.every((v, i) => v === expected[i])) {
-        objectiveScore += marks
-      }
-    })
-  })
+  const { objectiveScore, maxScore, hasSubjective } = gradeOnlineAnswers(qpDoc.sections, answers)
 
   const nowIso = new Date().toISOString()
   await (payload as any).update({
@@ -1197,4 +1230,145 @@ export async function evaluateTesterOnlineSubmission(
   })
 
   return serializeForTester(await load(payload, id))
+}
+
+/* ------------------------- Class-wise assign & schedule ------------------------- */
+
+const sameClass = (a: unknown, b: unknown) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase()
+const paperFitsClass = (paperClass: unknown, studentClass: unknown) => sameClass(paperClass, 'All Classes') || sameClass(paperClass, studentClass)
+
+async function activeTestsByEnquiry(payload: Payload, enquiryIds: number[]) {
+  const byEnquiry = new Map<number, Record<string, any>>()
+  if (!enquiryIds.length) return byEnquiry
+  const res = await (payload as any).find({
+    collection: 'enquiry-tests',
+    where: { and: [{ studentEnquiry: { in: enquiryIds } }, { status: { not_equals: 'cancelled' } }] },
+    limit: 1000,
+    depth: 0,
+    overrideAccess: true,
+  })
+  for (const t of res.docs as Record<string, any>[]) {
+    const id = extractRelationId(t.studentEnquiry)
+    if (typeof id === 'number') byEnquiry.set(id, t)
+  }
+  return byEnquiry
+}
+
+/** Students who can be given a test now, optionally of one class, with their current test (if any). */
+export async function listAssignCandidates(payload: Payload, sp: URLSearchParams) {
+  const wanted = sp.get('class')?.trim()
+  const res = await (payload as any).find({
+    collection: 'student-enquiries',
+    where: { enquiryStatus: { in: ENQUIRY_STATUSES_FOR_TEST } },
+    sort: 'name',
+    limit: 500,
+    depth: 0,
+    overrideAccess: true,
+  })
+  const students = (res.docs as Record<string, any>[]).filter(
+    (e) => !isKidsClass(e.studentClass) && (!wanted || sameClass(wanted, 'All Classes') || sameClass(wanted, e.studentClass)),
+  )
+  const tests = await activeTestsByEnquiry(payload, students.map((e) => e.id))
+  return {
+    docs: students.map((e) => {
+      const t = tests.get(e.id)
+      return {
+        studentEnquiryId: e.id as number,
+        name: e.name as string,
+        phoneNumber: e.phoneNumber as string,
+        studentClass: e.studentClass as string,
+        locality: e.locality ?? null,
+        venue: t?.venue || e.testVenue || '',
+        test: t
+          ? { id: t.id, mode: t.mode, status: t.status, paymentStatus: t.payment?.status ?? 'pending', scheduledAt: t.scheduledAt ?? null }
+          : null,
+      }
+    }),
+    fees: getTestFees(),
+  }
+}
+
+type AssignOutcome = 'scheduled' | 'awaiting_payment' | 'failed'
+
+/**
+ * Assigns one published question paper, a teacher and a time to many students at once. A test is
+ * requested for a student who has none. A test whose fee is still pending keeps the booking details and
+ * stays `requested` (unless `waivePayment`), so nothing is scheduled without payment.
+ */
+export async function assignQuestionPaper(payload: Payload, body: Record<string, unknown>, admin: AuthUserRecord) {
+  const mode = body.mode as TestMode
+  if (!(testModes as readonly string[]).includes(mode)) throw bad('mode', "mode must be 'physical' or 'digital'.")
+  const paperId = parsePositiveIntId(String(body.questionPaper ?? ''))
+  if (!paperId) throw bad('questionPaper', 'Choose a question paper.')
+  const paper = await (payload as any).findByID({ collection: 'question-papers', id: paperId, depth: 0, disableErrors: true, overrideAccess: true })
+  if (!paper) throw bad('questionPaper', 'Question paper not found.')
+  if (paper.status !== 'published') throw bad('questionPaper', 'Only a published question paper can be assigned.')
+  if (paper.testCategory === 'academic') throw bad('questionPaper', 'Academic papers are given to teachers; only a Growth Check-up paper can be booked for an admission test.')
+  if (paper.mode !== 'both' && paper.mode !== mode) throw bad('questionPaper', `This paper is only for ${paper.mode === 'digital' ? 'online' : 'offline'} tests.`)
+
+  const testerId = parsePositiveIntId(String(body.tester ?? ''))
+  if (!testerId) throw bad('tester', 'Allocate a teacher.')
+  const tester = await (payload as any).findByID({ collection: 'users', id: testerId, depth: 0, disableErrors: true, overrideAccess: true })
+  if (!tester || tester.role !== 'teacher' || tester.status !== 'active') throw bad('tester', 'Choose an active teacher account.')
+
+  const at = typeof body.scheduledAt === 'string' ? Date.parse(body.scheduledAt) : NaN
+  if (Number.isNaN(at)) throw bad('scheduledAt', 'Choose a date and time.')
+  if (at < Date.now() - 5 * 60 * 1000) throw bad('scheduledAt', 'The test time cannot be in the past.')
+  const scheduledAt = new Date(at).toISOString()
+
+  const students = Array.isArray(body.students) ? (body.students as Record<string, unknown>[]) : []
+  if (students.length < 1 || students.length > 100) throw bad('students', 'Select 1 to 100 students.')
+  const schedulingNote = typeof body.schedulingNote === 'string' ? body.schedulingNote : undefined
+
+  const results: { studentEnquiryId: number | null; name: string | null; testId: number | null; outcome: AssignOutcome; message: string | null }[] = []
+  const seen = new Set<number>()
+
+  for (const row of students) {
+    const enquiryId = parsePositiveIntId(String(row?.studentEnquiryId ?? ''))
+    if (enquiryId && seen.has(enquiryId)) continue
+    if (enquiryId) seen.add(enquiryId)
+    let name: string | null = null
+    let testId: number | null = null
+    try {
+      if (!enquiryId) throw bad('students', 'Invalid student.')
+      const enquiry = await (payload as any).findByID({ collection: 'student-enquiries', id: enquiryId, depth: 0, disableErrors: true, overrideAccess: true })
+      if (!enquiry) throw new ServiceError('Student enquiry not found.', 404)
+      name = enquiry.name
+      if (!paperFitsClass(paper.studentClass, enquiry.studentClass)) throw bad('questionPaper', `The paper is for ${paper.studentClass}, the student is in ${enquiry.studentClass}.`)
+      const venue = typeof row.venue === 'string' ? row.venue.trim() : ''
+
+      let test: Record<string, any> | undefined = (await activeTestsByEnquiry(payload, [enquiryId])).get(enquiryId)
+      if (test && test.status !== 'requested' && test.status !== 'scheduled') throw new ServiceError('The test of this student is already conducted.', 409)
+      if (test && test.mode !== mode) throw new ServiceError(`This student already has an ${test.mode === 'digital' ? 'online' : 'offline'} test.`, 409)
+      if (mode === 'physical' && !venue && !String(test?.venue || '').trim()) throw bad('venue', 'Add the address where the test will be held.')
+      if (!test) test = (await createTest(payload, { studentEnquiryId: enquiryId, mode }, admin)) as Record<string, any>
+      testId = test.id as number
+
+      const paymentStatus = String(test.payment?.status ?? 'pending')
+      const waive = body.waivePayment === true && paymentStatus === 'pending'
+      const payOk = waive || ['paid', 'waived'].includes(paymentStatus)
+      const saved = await updateTest(
+        payload,
+        testId,
+        {
+          questionPaper: paperId,
+          tester: testerId,
+          scheduledAt,
+          ...(venue ? { venue } : {}),
+          ...(schedulingNote !== undefined ? { schedulingNote } : {}),
+          ...(waive ? { paymentStatus: 'waived', paymentNote: 'Waived while assigning the test' } : {}),
+          ...(payOk && test.status === 'requested' ? { status: 'scheduled' } : {}),
+        },
+        admin,
+      )
+      const done = saved.status === 'scheduled'
+      results.push({ studentEnquiryId: enquiryId, name, testId, outcome: done ? 'scheduled' : 'awaiting_payment', message: done ? null : 'Saved. Schedule it after the fee is paid or waived.' })
+    } catch (err) {
+      if (!(err instanceof ServiceError)) console.error('Could not assign a test.', err)
+      results.push({ studentEnquiryId: enquiryId, name, testId, outcome: 'failed', message: err instanceof ServiceError ? err.message : 'Could not assign the test.' })
+    }
+  }
+
+  const count = (o: AssignOutcome) => results.filter((r) => r.outcome === o).length
+  return { results, scheduled: count('scheduled'), awaitingPayment: count('awaiting_payment'), failed: count('failed') }
 }

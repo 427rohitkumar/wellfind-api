@@ -155,3 +155,75 @@ export function pushAccountStatus(payload: Payload, user: Record<string, any>, p
     mobile: { type: 'account_status', entityType: 'account', entityId: user.id, screen: '/profile' },
   }))
 }
+
+export function pushPaperShared(payload: Payload, userId: number | string, paper: { id: number; title: string; studentClass: string }) {
+  pushLater(pushToUsers(payload, [userId], {
+    title: 'Question paper assigned',
+    body: `${paper.studentClass} · ${paper.title}`,
+    url: '/teacher/test-papers',
+    tag: `question-paper-${paper.id}`,
+    mobile: { type: 'question_paper_assigned', entityType: 'question_paper', entityId: paper.id, screen: '/', dedupeKey: `question-paper:${paper.id}:${userId}` },
+  }))
+}
+
+export function pushPaperForReview(payload: Payload, paper: { id: number; title: string; studentClass: string; reviewedAt?: string | null }) {
+  pushLater(pushToStaff(payload, 'question_papers', {
+    title: 'Question paper waiting for approval',
+    body: `${paper.studentClass} · ${paper.title}`,
+    url: '/admin/question-papers?status=pending_review',
+    tag: `question-paper-review-${paper.id}`,
+    mobile: { type: 'question_paper_review', entityType: 'question_paper', entityId: paper.id, screen: '/', dedupeKey: `question-paper-review:${paper.id}:${paper.reviewedAt ?? ''}` },
+  }))
+}
+
+export function pushPaperReviewed(payload: Payload, userId: number | string, paper: { id: number; title: string; approved: boolean; note?: string }) {
+  pushLater(pushToUsers(payload, [userId], {
+    title: paper.approved ? 'Question paper approved' : 'Question paper sent back',
+    body: `${paper.title}${paper.note ? ` · ${paper.note}` : ''}`,
+    url: '/teacher/test-papers',
+    tag: `question-paper-${paper.id}`,
+    mobile: { type: 'question_paper_reviewed', entityType: 'question_paper', entityId: paper.id, screen: '/', dedupeKey: `question-paper-reviewed:${paper.id}:${paper.approved}:${Date.now()}` },
+  }))
+}
+
+export function pushLibraryRequest(payload: Payload, paper: { id: number; title: string; studentClass: string }) {
+  pushLater(pushToStaff(payload, 'question_papers', {
+    title: 'Paper sent to the library',
+    body: `${paper.studentClass} · ${paper.title}`,
+    url: '/admin/question-papers?library=requested',
+    tag: `question-paper-library-${paper.id}`,
+    mobile: { type: 'question_paper_library_request', entityType: 'question_paper', entityId: paper.id, screen: '/', dedupeKey: `question-paper-library-request:${paper.id}:${Date.now()}` },
+  }))
+}
+
+export function pushLibraryReviewed(payload: Payload, userId: number | string, paper: { id: number; title: string; shared: boolean; note?: string }) {
+  pushLater(pushToUsers(payload, [userId], {
+    title: paper.shared ? 'Your paper is in the library' : 'Paper not kept in the library',
+    body: `${paper.title}${paper.note ? ` · ${paper.note}` : ''}`,
+    url: '/teacher/test-papers',
+    tag: `question-paper-${paper.id}`,
+    mobile: { type: 'question_paper_library_reviewed', entityType: 'question_paper', entityId: paper.id, screen: '/', dedupeKey: `question-paper-library-reviewed:${paper.id}:${paper.shared}:${Date.now()}` },
+  }))
+}
+
+export function pushOnlineTestSubmitted(payload: Payload, userId: number | string, test: { id: number; title: string; studentName: string }) {
+  pushLater(pushToUsers(payload, [userId], {
+    title: 'Online test submitted',
+    body: `${test.studentName} · ${test.title}`,
+    url: '/teacher/test-papers?tab=results',
+    tag: `class-test-${test.id}`,
+    mobile: { type: 'class_test_submitted', entityType: 'allocation_work', entityId: test.id, screen: '/', dedupeKey: `class-test-submitted:${test.id}` },
+  }))
+}
+
+export function pushTestAssigned(payload: Payload, userId: number | string, test: { id: number; mode: string; scheduledAt?: string | null; studentName?: string }) {
+  const online = test.mode === 'digital'
+  const when = test.scheduledAt ? new Date(test.scheduledAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : ''
+  pushLater(pushToUsers(payload, [userId], {
+    title: `${online ? 'Online' : 'Offline'} test assigned`,
+    body: `${test.studentName ?? 'Student'}${when ? ` · ${when}` : ''}`,
+    url: '/teacher/tests',
+    tag: `entry-test-${test.id}`,
+    mobile: { type: 'entry_test_assigned', entityType: 'enquiry_test', entityId: test.id, screen: `/entry-test/${test.id}`, dedupeKey: `entry-test:${test.id}:${userId}:${test.scheduledAt ?? ''}` },
+  }))
+}

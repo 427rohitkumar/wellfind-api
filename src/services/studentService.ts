@@ -1,3 +1,4 @@
+import { BOARDS, isBoard } from '@/lib/syllabus'
 import { getPublicWebBaseUrl } from '@/lib/api'
 import { randomBytes } from 'crypto'
 import {
@@ -56,6 +57,7 @@ export function serializePublicEnquiry(
   return {
     id: doc.id,
     studentClass: doc.studentClass,
+    board: doc.board ?? null,
     subjects: extractSubjectNames(doc.subjects),
     customSubject: doc.customSubject,
     preferredTiming: doc.preferredTiming,
@@ -900,6 +902,16 @@ export async function updateStudentById(
       ])
     } else {
       updateData.parentEmail = (body.parentEmail as string).trim()
+    }
+  }
+
+  if (body.board !== undefined) {
+    if (body.board === null || body.board === '') {
+      updateData.board = null
+    } else if (!isBoard(body.board)) {
+      throw new ServiceError(`board must be one of: ${BOARDS.join(', ')}.`, 400, [{ field: 'board', message: 'Invalid board.' }])
+    } else {
+      updateData.board = body.board
     }
   }
 

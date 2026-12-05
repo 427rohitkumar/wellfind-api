@@ -1,37 +1,9 @@
 import { apiError, apiSuccess, handleRouteError, parseJsonObject, requireSuperAdmin } from '@/lib/api'
 import { can } from '@/lib/permissions'
-
-function sanitizeSections(raw: unknown) {
-  if (!Array.isArray(raw) || raw.length === 0) {
-    throw new Error('At least one section is required.')
-  }
-  return raw.map((sec: any, idx: number) => ({
-    category: ['psychology', 'interest', 'creativity', 'academic'].includes(sec?.category)
-      ? sec.category
-      : 'academic',
-    title: String(sec?.title || `Section ${idx + 1}`).trim().slice(0, 120),
-    pattern: String(sec?.pattern || 'mixed').trim().slice(0, 40),
-    instructions: String(sec?.instructions || '').trim().slice(0, 600),
-    questions: Array.isArray(sec?.questions)
-      ? sec.questions
-          .filter((q: any) => String(q?.prompt || '').trim())
-          .map((q: any) => ({
-            prompt: String(q.prompt).trim().slice(0, 4000),
-            marks: Math.max(0, Number(q?.marks ?? 1)),
-            questionType: q?.questionType === 'subjective' ? 'subjective' : 'objective',
-            subType: String(q?.subType || q?.pattern || sec?.pattern || 'mcq').trim().slice(0, 40),
-            pattern: String(q?.pattern || q?.subType || sec?.pattern || 'mcq').trim().slice(0, 40),
-            options: Array.isArray(q?.options) ? q.options.map((o: any) => String(o).trim()).filter(Boolean) : [],
-            correctOptions: Array.isArray(q?.correctOptions)
-              ? q.correctOptions.map((c: any) => Number(c)).filter((n: number) => Number.isInteger(n) && n >= 0)
-              : [],
-            answerLines: Math.max(1, Math.min(20, Number(q?.answerLines ?? 3))),
-            rubric: String(q?.rubric || '').trim().slice(0, 1000),
-            answerKey: String(q?.answerKey || '').trim().slice(0, 500),
-          }))
-      : [],
-  }))
-}
+import { assertNotInLibrary } from '@/services/paperLibraryService'
+import { paperInstructions, paperMeta, sanitizeSections, withTeachers } from '@/services/questionPaperService'
+import { ServiceError } from '@/services/studentService'
+import { checkSyllabus } from '@/services/syllabusService'
 
 export async function GET(request: Request): Promise<Response> {
   try {
@@ -46,34 +18,49 @@ export async function GET(request: Request): Promise<Response> {
     const status = sp.get('status')?.trim()
     const q = sp.get('q')?.trim().toLowerCase()
     const category = sp.get('category')?.trim().toLowerCase()
+    const testCategory = sp.get('testCategory')?.trim()
+    const testType = sp.get('testType')?.trim()
+    const subject = sp.get('subject')?.trim().toLowerCase()
+    const academicSession = sp.get('academicSession')?.trim()
+    const board = sp.get('board')?.trim()
+    const library = sp.get('library')?.trim()
 
     const whereAnd: Record<string, any>[] = []
     if (studentClass && studentClass !== 'all') whereAnd.push({ studentClass: { equals: studentClass } })
     if (status && status !== 'all') whereAnd.push({ status: { equals: status } })
+    if (testCategory && testCategory !== 'all') whereAnd.push({ testCategory: { equals: testCategory } })
+    if (testType && testType !== 'all') whereAnd.push({ testType: { equals: testType } })
+    if (academicSession && academicSession !== 'all') whereAnd.push({ academicSession: { equals: academicSession } })
+    if (board && board !== 'all') whereAnd.push({ board: { equals: board } })
+    if (library === 'requested') whereAnd.push({ libraryStatus: { equals: 'requested' } })
 
     const payload = auth.payload
     const res = await (payload as any).find({
       collection: 'question-papers',
       ...(whereAnd.length ? { where: { and: whereAnd } } : {}),
       sort: '-updatedAt',
-      limit: 200,
+      limit: 1000,
       depth: 0,
       overrideAccess: true,
     })
 
-    let docs = (res.docs || []) as Record<string, any>[]
+    // A teacher's unfinished paper is private until they send or publish it.
+    let docs = ((res.docs || []) as Record<string, any>[]).filter((d) => !(d.ownerTeacher && d.status === 'draft'))
     if (category && category !== 'all') {
       docs = docs.filter(
         (d) => Array.isArray(d.sections) && d.sections.some((s: any) => s?.category === category),
       )
     }
+    if (subject && subject !== 'all') docs = docs.filter((d) => String(d.subject || '').toLowerCase() === subject)
     if (q) {
       docs = docs.filter((d) =>
-        `${d.code || ''} ${d.title || ''} ${d.studentClass || ''}`.toLowerCase().includes(q),
+        `${d.code || ''} ${d.title || ''} ${d.studentClass || ''} ${d.subject || ''} ${d.topic || ''}`.toLowerCase().includes(q),
       )
     }
 
-    return apiSuccess({ docs, totalDocs: docs.length }, 'Question papers loaded.')
+    let result = await withTeachers(payload, docs)
+    if (library === 'in') result = result.filter((d) => d.inLibrary)
+    return apiSuccess({ docs: result, totalDocs: result.length }, 'Question papers loaded.')
   } catch (err) {
     return handleRouteError(err, 'Failed to load question papers.')
   }
@@ -98,33 +85,32 @@ export async function POST(request: Request): Promise<Response> {
     if (!title) return apiError('Paper title is required.', 400)
     if (!studentClass) return apiError('Class is required.', 400)
 
-    let sections: ReturnType<typeof sanitizeSections>
-    try {
-      sections = sanitizeSections(body.sections)
-    } catch (e: any) {
-      return apiError(e?.message || 'Invalid sections.', 400)
-    }
+    const meta = paperMeta(body)
+    const sections = sanitizeSections(body.sections, meta.testCategory)
 
     const payload = auth.payload
-    const doc = await (payload as any).create({
-      collection: 'question-papers',
-      data: {
-        code,
-        title,
-        studentClass,
-        mode: ['both', 'physical', 'digital'].includes(String(body.mode)) ? body.mode : 'both',
-        status: ['draft', 'published', 'archived'].includes(String(body.status)) ? body.status : 'draft',
-        durationMinutes: Math.max(5, Number(body.durationMinutes || 45)),
-        totalMarks: Math.max(1, Number(body.totalMarks || 100)),
-        instructions: String(body.instructions || '').trim(),
-        sections,
-        createdBy: auth.user.id,
-      },
-      overrideAccess: true,
-    })
+    const data = {
+      code,
+      title,
+      studentClass,
+      mode: ['both', 'physical', 'digital'].includes(String(body.mode)) ? body.mode : 'both',
+      status: ['draft', 'published', 'archived'].includes(String(body.status)) ? String(body.status) : 'draft',
+      durationMinutes: Math.max(5, Number(body.durationMinutes || 45)),
+      totalMarks: Math.max(1, Number(body.totalMarks || 100)),
+      instructions: paperInstructions(body.instructions),
+      sections,
+      createdBy: auth.user.id,
+      ...meta,
+    }
+    const published = data.status === 'published'
+    await checkSyllabus(payload, data, published)
+    // A published academic paper by staff goes straight into the library.
+    if (published && data.testCategory === 'academic') await assertNotInLibrary(payload, data)
+    const doc = await (payload as any).create({ collection: 'question-papers', data, overrideAccess: true })
 
     return apiSuccess({ doc }, 'Question paper created.', 201)
   } catch (err) {
+    if (err instanceof ServiceError) return apiError(err.message, err.status)
     return handleRouteError(err, 'Failed to create question paper.')
   }
 }

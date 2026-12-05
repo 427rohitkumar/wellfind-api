@@ -2,6 +2,7 @@ import { randomBytes } from 'crypto'
 import type { Payload } from 'payload'
 import { getPublicWebBaseUrl, type AuthUserRecord } from '@/lib/api'
 import { testPeriods } from '@/collections/AllocationWork'
+import { userHasRole } from '@/lib/auth'
 import { extractRelationId, extractSubjectNames } from '@/lib/studentValidation'
 import { ServiceError } from '@/services/studentService'
 import { computeAnniversaryCycle } from '@/services/finance/dates'
@@ -21,7 +22,7 @@ const isDay = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2
 const isTime = (v: unknown): v is string => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v)
 
 async function ownAllocation(payload: Payload, user: AuthUserRecord, id: number) {
-  if (user.role !== 'teacher') throw new ServiceError('Teacher access required.', 403)
+  if (!userHasRole(user, 'teacher')) throw new ServiceError('Teacher access required.', 403)
   const profile = await findTeacherProfileForUser(payload, user.id)
   if (!profile) throw new ServiceError('No teacher profile is linked to this account.', 403)
   const doc = (await (payload as any).findByID({ collection: 'teacher-allocations', id, depth: 1, disableErrors: true, overrideAccess: true })) as Record<string, any> | null
@@ -268,9 +269,13 @@ export async function deleteSession(payload: Payload, user: AuthUserRecord, id: 
   return { id: sid }
 }
 
+export const percentageOf = (marks: unknown, max: unknown) =>
+  typeof marks === 'number' && typeof max === 'number' && max > 0 ? Math.round((marks / max) * 1000) / 10 : null
+
 const serializeWork = (d: Record<string, any>) => ({
   id: d.id, kind: d.kind, period: d.kind === 'test' ? d.period ?? 'other' : null, title: d.title, description: d.description ?? null, dueDate: d.dueDate ?? null, status: d.status,
-  marks: d.marks ?? null, maxMarks: d.maxMarks ?? null, feedback: d.feedback ?? null, submittedAt: d.submittedAt ?? null, gradedAt: d.gradedAt ?? null, createdAt: d.createdAt,
+  marks: d.marks ?? null, maxMarks: d.maxMarks ?? null, percentage: percentageOf(d.marks, d.maxMarks), feedback: d.feedback ?? null, submittedAt: d.submittedAt ?? null, gradedAt: d.gradedAt ?? null, createdAt: d.createdAt,
+  online: Boolean(d.onlineToken), onlineSubmitted: Boolean(d.onlineToken && d.answers),
 })
 
 export async function listWork(payload: Payload, user: AuthUserRecord, id: number) {
@@ -326,6 +331,9 @@ async function ownWork(payload: Payload, user: AuthUserRecord, id: number, wid: 
 export async function updateWork(payload: Payload, user: AuthUserRecord, id: number, wid: number, body: Record<string, unknown>) {
   const { a, w } = await ownWork(payload, user, id, wid)
   canWrite(a)
+  if (w.onlineToken && w.answers && (body.marks !== undefined || body.maxMarks !== undefined || body.status !== undefined)) {
+    throw new ServiceError('Marks of a submitted online test are saved by checking its answers.', 409)
+  }
   const data = parseWork(body, w)
   if (Object.keys(data).length === 0) throw bad('body', 'Nothing to update.')
   return serializeWork(await (payload as any).update({ collection: 'allocation-work', id: wid, data, overrideAccess: true }))
