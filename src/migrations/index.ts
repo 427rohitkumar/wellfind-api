@@ -15,6 +15,7 @@ import * as migration_20261202_170000_test_mode_and_test_records from './2026120
 import * as migration_20261203_032000_question_papers_and_assessment_manager from './20261203_032000_question_papers_and_assessment_manager';
 import * as migration_20261203_042500_online_test_link_and_papers from './20261203_042500_online_test_link_and_papers';
 import * as migration_20261204_181500_teacher_doc_verification from './20261204_181500_teacher_doc_verification';
+import * as migration_20261205_045000_content_manager_and_study_materials from './20261205_045000_content_manager_and_study_materials';
 
 export const migrations = [
   {
@@ -101,5 +102,10 @@ export const migrations = [
     up: migration_20261204_181500_teacher_doc_verification.up,
     down: migration_20261204_181500_teacher_doc_verification.down,
     name: '20261204_181500_teacher_doc_verification',
+  },
+  {
+    up: migration_20261205_045000_content_manager_and_study_materials.up,
+    down: migration_20261205_045000_content_manager_and_study_materials.down,
+    name: '20261205_045000_content_manager_and_study_materials',
   },
 ];
