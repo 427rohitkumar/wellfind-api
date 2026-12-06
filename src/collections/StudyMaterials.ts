@@ -34,6 +34,8 @@ export const STUDY_CONTENT_TYPES = [
   'Video Lesson',
 ] as const
 
+export const STUDY_ACCESS_LEVELS = ['public', 'private'] as const
+
 export const STUDY_STATUSES = ['draft', 'pending_review', 'published', 'rejected'] as const
 export type StudyStatus = (typeof STUDY_STATUSES)[number]
 
@@ -67,7 +69,34 @@ export const StudyMaterials: CollectionConfig = {
     { name: 'chapterTitle', type: 'text', required: true, maxLength: 200 },
     { name: 'contentType', type: 'select', required: true, defaultValue: 'Chapter Notes', options: [...STUDY_CONTENT_TYPES] },
     { name: 'summary', type: 'textarea', maxLength: 2000 },
+    {
+      name: 'access',
+      type: 'select',
+      required: true,
+      defaultValue: 'public',
+      options: [...STUDY_ACCESS_LEVELS],
+      index: true,
+      admin: { description: 'private = premium for Wellfind students; never shown on the public website or public API.' },
+    },
+    { name: 'intro', type: 'textarea', maxLength: 2000, admin: { description: 'Opening paragraph of the article (plain text).' } },
+    { name: 'learnPoints', type: 'json', admin: { description: 'List of "what you will learn" lines.' } },
+    { name: 'keyPoints', type: 'json', admin: { description: 'List of key point lines shown after the body.' } },
+    { name: 'questions', type: 'json', admin: { description: 'Practice questions: { type: mcq | short | long, text, options, answer, hint }.' } },
     { name: 'body', type: 'textarea', maxLength: 200000, admin: { description: 'Note HTML.' } },
+    { name: 'urlSlug', type: 'text', maxLength: 90, index: true, admin: { description: 'Last part of the web address, for example chapter-3-light.' } },
+    {
+      name: 'publishedPath',
+      type: 'text',
+      unique: true,
+      index: true,
+      admin: { description: 'board/class/subject/slug while published, so one web address has one published note.' },
+    },
+    { name: 'metaTitle', type: 'text', maxLength: 120 },
+    { name: 'metaDescription', type: 'textarea', maxLength: 320 },
+    { name: 'focusKeyword', type: 'text', maxLength: 80 },
+    { name: 'shareImage', type: 'text', maxLength: 1000, admin: { description: 'Picture shown when the page is shared.' } },
+    { name: 'readingMinutes', type: 'number', min: 1 },
+    { name: 'contentUpdatedAt', type: 'date', admin: { description: 'When the published text last changed.' } },
     { name: 'videos', type: 'json', admin: { description: 'List of { title, videoId } YouTube videos.' } },
     { name: 'attachmentUrl', type: 'text', maxLength: 1000, admin: { description: 'Old pasted links; the editor no longer adds them.' } },
     { name: 'status', type: 'select', required: true, defaultValue: 'draft', options: [...STUDY_STATUSES], index: true },

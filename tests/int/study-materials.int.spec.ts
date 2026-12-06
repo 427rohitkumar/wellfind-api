@@ -10,6 +10,7 @@ import { DELETE as chapterDelete, PATCH as chapterRename } from '@/app/api/study
 import { GET as publicList } from '@/app/api/public/study-materials/route'
 import { GET as publicCatalog } from '@/app/api/public/study-materials/catalog/route'
 import { GET as publicNote } from '@/app/api/public/study-materials/[id]/route'
+import { GET as publicByPath } from '@/app/api/public/study-materials/by-path/route'
 import { POST as upload } from '@/app/api/uploads/route'
 import { cleanNoteHtml, noteHtml, youtubeId } from '@/lib/studyContent'
 
@@ -245,5 +246,73 @@ describe('study material', () => {
       vi.unstubAllEnvs()
       stream.mockRestore()
     }
+  })
+
+  it('writes articles with a readable address, practice questions and an access setting', async () => {
+    const GEO = `Geology ${TAG}`
+    const place = { board: 'CBSE', studentClass: 'Class 7', subject: GEO }
+    const added = await j(await chapterAdd(req('manager', 'POST', { ...place, names: ['Rocks', 'Minerals', 'Fossils'] })))
+    made.chapters.push(...added.b.data.docs.map((c: any) => c.id))
+    const art = (extra: object = {}) => make('manager', { ...place, title: `Rocks ${TAG}`, chapterNumber: 1, chapterTitle: 'Rocks', ...extra })
+    const questions = [
+      { type: 'mcq', text: 'Which rock is igneous?', options: ['Granite', 'Marble', 'Slate'], answer: 'Granite', hint: 'Cooled magma' },
+      { type: 'short', text: 'Name one use of limestone.' },
+      { type: 'long', text: 'Describe the rock cycle.', answer: 'Rocks change form.' },
+    ]
+
+    // Questions must be well formed.
+    expect((await art({ questions: [{ type: 'mcq', text: 'One option only?', options: ['A'] }] })).s).toBe(400)
+    expect((await art({ questions: [{ type: 'essay', text: 'x' }] })).s).toBe(400)
+    expect((await art({ learnPoints: 5 })).s).toBe(400)
+
+    const first = await art({ status: 'published', intro: 'Rocks are everywhere.', learnPoints: ['Types of rock', 'The rock cycle'], keyPoints: ['Three types'], questions, metaTitle: 'Class 7 Rocks Notes', focusKeyword: 'class 7 rocks', body: '<p>' + 'word '.repeat(450) + '</p>' })
+    expect(first.s).toBe(201)
+    const doc = first.b.data.doc
+    expect(doc).toMatchObject({ access: 'public', webPath: `/study-material/cbse/class-7/geology-${TAG}/chapter-1-rocks`, intro: 'Rocks are everywhere.', learnPoints: ['Types of rock', 'The rock cycle'], keyPoints: ['Three types'], metaTitle: 'Class 7 Rocks Notes', focusKeyword: 'class 7 rocks' })
+    expect(doc.readingMinutes).toBeGreaterThanOrEqual(2)
+    expect(doc.questions).toHaveLength(3)
+    expect(doc.questions[0]).toMatchObject({ type: 'mcq', options: ['Granite', 'Marble', 'Slate'], answer: 'Granite' })
+    expect(doc.questions[1]).toMatchObject({ type: 'short', options: [], answer: '' })
+
+    // The same web address cannot be used twice in a class.
+    expect((await make('manager', { ...place, title: 'Fossils', chapterTitle: 'Fossils', urlSlug: 'chapter-1-rocks', status: 'published' })).s).toBe(409)
+
+    // Teachers write the text but never the access setting, address or search fields.
+    const teacherNote = await make('teacher', { ...place, subject: SUBJECT, studentClass: 'Class 6', chapterTitle: 'The Moon', access: 'private', urlSlug: 'mine', metaTitle: 'x', focusKeyword: 'y', questions: [questions[1]] })
+    expect(teacherNote.s).toBe(201)
+    expect(teacherNote.b.data.doc).toMatchObject({ access: 'public', urlSlug: 'the-moon', metaTitle: '', focusKeyword: '' })
+    expect(teacherNote.b.data.doc.questions).toHaveLength(1)
+
+    // Public: by address, with last updated, neighbours and no author names.
+    const query = `?board=cbse&studentClass=class-7&subject=geology-${TAG}&slug=chapter-1-rocks`
+    const page = await j(await publicByPath(req(null, 'GET', undefined, query)))
+    expect(page.s).toBe(200)
+    expect(page.b.data.doc).toMatchObject({ id: doc.id, path: doc.webPath, subjectSlug: `geology-${TAG}` })
+    expect(page.b.data.doc.lastUpdated).toBeTruthy()
+    expect(page.b.data.prev).toBeNull()
+    expect(page.b.data.next).toBeNull()
+    expect(JSON.stringify(page.b.data)).not.toMatch(/createdByName|reviewedByName|example.com/)
+    expect((await publicByPath(req(null, 'GET', undefined, query.replace('chapter-1-rocks', 'nope')))).status).toBe(404)
+    expect((await publicByPath(req(null, 'GET', undefined, query.replace('class-7', 'ukg')))).status).toBe(404)
+
+    // Private notes stay out of every public route and count.
+    const secret = await make('manager', { ...place, title: `Minerals ${TAG}`, chapterNumber: 2, chapterTitle: 'Minerals', access: 'private', status: 'published' })
+    expect(secret.s).toBe(201)
+    expect(secret.b.data.doc.access).toBe('private')
+    const listed = await j(await publicList(req(null, 'GET', undefined, `?board=CBSE&studentClass=Class%207&subject=${encodeURIComponent(GEO)}`)))
+    expect(listed.b.data.docs.map((d: any) => d.id)).toEqual([doc.id])
+    expect((await publicNote(req(null), ctx(secret.b.data.doc.id))).status).toBe(404)
+    expect((await publicByPath(req(null, 'GET', undefined, query.replace('chapter-1-rocks', 'chapter-2-minerals')))).status).toBe(404)
+    // Neighbours skip it too.
+    expect((await j(await publicByPath(req(null, 'GET', undefined, query)))).b.data.next).toBeNull()
+    const counts = (await j(await summary(req('manager')))).b.data
+    expect(counts.privateCount).toBeGreaterThanOrEqual(1)
+    expect((await mine('manager', `?access=private&search=${TAG}`)).docs.map((d: any) => d.id)).toContain(secret.b.data.doc.id)
+
+    // Making it public later adds it to the chain.
+    expect((await change('manager', secret.b.data.doc.id, { access: 'public' })).b.data.doc.access).toBe('public')
+    const chain = await j(await publicByPath(req(null, 'GET', undefined, query)))
+    expect(chain.b.data.next).toMatchObject({ path: `/study-material/cbse/class-7/geology-${TAG}/chapter-2-minerals` })
+    expect((await j(await publicByPath(req(null, 'GET', undefined, query.replace('chapter-1-rocks', 'chapter-2-minerals'))))).b.data.prev).toMatchObject({ path: doc.webPath })
   })
 })

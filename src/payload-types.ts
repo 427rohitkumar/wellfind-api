@@ -873,9 +873,73 @@ export interface StudyMaterial {
   contentType: 'Chapter Notes' | 'Worksheet' | 'Formula Sheet' | 'Revision Guide' | 'Activity Pack' | 'Video Lesson';
   summary?: string | null;
   /**
+   * private = premium for Wellfind students; never shown on the public website or public API.
+   */
+  access: 'public' | 'private';
+  /**
+   * Opening paragraph of the article (plain text).
+   */
+  intro?: string | null;
+  /**
+   * List of "what you will learn" lines.
+   */
+  learnPoints?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  /**
+   * List of key point lines shown after the body.
+   */
+  keyPoints?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  /**
+   * Practice questions: { type: mcq | short | long, text, options, answer, hint }.
+   */
+  questions?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  /**
    * Note HTML.
    */
   body?: string | null;
+  /**
+   * Last part of the web address, for example chapter-3-light.
+   */
+  urlSlug?: string | null;
+  /**
+   * board/class/subject/slug while published, so one web address has one published note.
+   */
+  publishedPath?: string | null;
+  metaTitle?: string | null;
+  metaDescription?: string | null;
+  focusKeyword?: string | null;
+  /**
+   * Picture shown when the page is shared.
+   */
+  shareImage?: string | null;
+  readingMinutes?: number | null;
+  /**
+   * When the published text last changed.
+   */
+  contentUpdatedAt?: string | null;
   /**
    * List of { title, videoId } YouTube videos.
    */
@@ -2622,7 +2686,20 @@ export interface StudyMaterialsSelect<T extends boolean = true> {
   chapterTitle?: T;
   contentType?: T;
   summary?: T;
+  access?: T;
+  intro?: T;
+  learnPoints?: T;
+  keyPoints?: T;
+  questions?: T;
   body?: T;
+  urlSlug?: T;
+  publishedPath?: T;
+  metaTitle?: T;
+  metaDescription?: T;
+  focusKeyword?: T;
+  shareImage?: T;
+  readingMinutes?: T;
+  contentUpdatedAt?: T;
   videos?: T;
   attachmentUrl?: T;
   status?: T;

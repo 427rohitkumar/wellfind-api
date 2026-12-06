@@ -18,6 +18,20 @@ import { apiError, requireActiveUser, type AuthUserRecord } from '@/lib/api'
 import { userHasRole } from '@/lib/auth'
 import { can, resolveActiveRole, userAssignedRoles } from '@/lib/permissions'
 import { cleanNoteHtml, hasNoteText, noteHtml, noteSlug, readVideos, youtubeId, type NoteVideo } from '@/lib/studyContent'
+import {
+  ArticleInputError,
+  STUDY_ACCESS,
+  chapterSlug,
+  isSharedImage,
+  listInput,
+  plainText,
+  questionInput,
+  readList,
+  readQuestions,
+  readingMinutes,
+  slugify,
+  type StudyAccess,
+} from '@/lib/studyArticle'
 import { isBoard, paperFits, subjectKey } from '@/lib/syllabus'
 import { extractRelationId, parsePositiveIntId } from '@/lib/studentValidation'
 import { ServiceError } from '@/services/studentService'
@@ -110,7 +124,17 @@ export function buildSlotKey(doc: Doc): string {
 /* ------------------------------ Views ------------------------------ */
 
 /** Everything but the note itself, for lists. */
-const LIST_SELECT = { body: false } as const
+const LIST_SELECT = { body: false, questions: false } as const
+
+const accessOf = (doc: Doc): StudyAccess => (doc.access === 'private' ? 'private' : 'public')
+/** The last part of the web address: the saved one, or the one the chapter would give. */
+const slugOf = (doc: Doc): string => (doc.urlSlug as string) || chapterSlug(doc)
+const subjectSlugOf = (doc: Doc): string => slugify(subjectKey(doc.subject)) || 'subject'
+/** Website address of a note. Course lessons have no chapter address and open under /read. */
+const webPath = (doc: Doc): string =>
+  trackOf(doc) === 'course'
+    ? `/study-material/read/${noteSlug(doc.title, doc.id)}`
+    : `/study-material/${slugify(doc.board)}/${slugify(doc.studentClass)}/${subjectSlugOf(doc)}/${slugOf(doc)}`
 
 function baseView(doc: Doc) {
   return {
@@ -128,11 +152,33 @@ function baseView(doc: Doc) {
     contentType: doc.contentType as string,
     summary: (doc.summary as string) || '',
     videoCount: readVideos(doc.videos).length,
+    access: accessOf(doc),
+    urlSlug: trackOf(doc) === 'course' ? '' : slugOf(doc),
+    readingMinutes: (doc.readingMinutes as number) ?? null,
     updatedAt: doc.updatedAt as string,
   }
 }
 
-const noteContent = (doc: Doc) => ({ body: noteHtml(doc.body), videos: readVideos(doc.videos) })
+const noteContent = (doc: Doc) => {
+  const learnPoints = readList(doc.learnPoints)
+  const keyPoints = readList(doc.keyPoints)
+  const questions = readQuestions(doc.questions)
+  const body = noteHtml(doc.body)
+  return {
+    body,
+    videos: readVideos(doc.videos),
+    intro: (doc.intro as string) || '',
+    learnPoints,
+    keyPoints,
+    questions,
+    metaTitle: (doc.metaTitle as string) || '',
+    metaDescription: (doc.metaDescription as string) || '',
+    focusKeyword: (doc.focusKeyword as string) || '',
+    shareImage: (doc.shareImage as string) || '',
+    readingMinutes: (doc.readingMinutes as number) || readingMinutes({ body, intro: doc.intro, learnPoints, keyPoints, questions }),
+    webPath: trackOf(doc) === 'course' ? '' : webPath(doc),
+  }
+}
 
 export function serializeStudyMaterial(doc: Doc, actor: StudyActor, full = false) {
   const status = statusOf(doc)
@@ -178,7 +224,7 @@ async function findDocs(payload: Payload, where: Doc[], extra: Doc = {}) {
 /** What this person may see at all: teachers see published material and their own. */
 function visibility(actor: StudyActor, mine: boolean): Doc[] {
   if (mine) return [{ createdBy: { equals: actor.userId } }]
-  if (actor.isTeacher) return [{ or: [{ status: { equals: 'published' } }, { createdBy: { equals: actor.userId } }] }]
+  if (actor.isTeacher) return [{ or: [{ and: [{ status: { equals: 'published' } }, { access: { not_equals: 'private' } }] }, { createdBy: { equals: actor.userId } }] }]
   return []
 }
 
@@ -192,6 +238,8 @@ function filters(sp: URLSearchParams): Doc[] {
     if (get(key)) where.push({ [key]: { equals: get(key) } })
   }
   if (get('subject')) where.push({ subject: { contains: get('subject') } })
+  if (get('access') === 'private') where.push({ access: { equals: 'private' } })
+  else if (get('access') === 'public') where.push({ access: { not_equals: 'private' } })
   const search = get('search')
   if (search) where.push({ or: ['title', 'subject', 'chapterTitle', 'courseName', 'summary'].map((f) => ({ [f]: { contains: search } })) })
   return where
@@ -279,6 +327,7 @@ export async function studySummary(actor: StudyActor) {
     published: docs.filter((d) => d.status === 'published').length,
     drafts: docs.filter((d) => d.status === 'draft').length,
     pendingCount: pending.length,
+    privateCount: docs.filter((d) => accessOf(d) === 'private').length,
     pending: pending.slice(0, 8).map((d) => serializeStudyMaterial(d, actor)),
     school: school.length,
     courses: courses.length,
@@ -299,6 +348,11 @@ export async function getStudyMaterial(actor: StudyActor, id: number) {
   const doc = await load(actor.payload, id)
   // Another teacher's unpublished work is reported as missing.
   if (actor.isTeacher && doc.status !== 'published' && relId(doc.createdBy) !== actor.userId) throw new ServiceError('Study material not found.', 404)
+  // Premium notes reach a teacher only through the students they teach.
+  if (actor.isTeacher && accessOf(doc) === 'private' && relId(doc.createdBy) !== actor.userId) {
+    const places = await studentPlaces(actor)
+    if (!places.some((p) => paperFits(doc, p))) throw new ServiceError('Study material not found.', 404)
+  }
   return serializeStudyMaterial(doc, actor, true)
 }
 
@@ -316,8 +370,25 @@ function videoInput(raw: unknown): NoteVideo[] {
 }
 
 /** The stored fields after applying a request body on top of the existing note. */
-function merge(existing: Doc, body: Doc): Doc {
+function merge(existing: Doc, body: Doc, actor: StudyActor): Doc {
   const pick = (key: string) => (body[key] !== undefined ? body[key] : existing[key])
+  // Access, web address and search fields belong to the Content Manager; a teacher's values are ignored.
+  const editorPick = (key: string) => (!actor.isTeacher && body[key] !== undefined ? body[key] : existing[key])
+  const articlePart = <T,>(key: string, read: (v: unknown) => T, write: (v: unknown) => T): T => {
+    try {
+      return body[key] !== undefined ? write(body[key]) : read(existing[key])
+    } catch (e) {
+      if (e instanceof ArticleInputError) throw bad(e.field, e.message)
+      throw e
+    }
+  }
+  const access = String(editorPick('access') ?? 'public')
+  if (!(STUDY_ACCESS as readonly string[]).includes(access)) throw bad('access', 'Choose public or private.')
+  const shareImage = clean(editorPick('shareImage'), 1000)
+  if (shareImage && !isSharedImage(shareImage)) throw bad('shareImage', 'The share picture must be an uploaded picture or a web address starting with https://.')
+  // An address made from the chapter follows the chapter until the note is published; a typed one stays.
+  const typedSlug = slugify(editorPick('urlSlug')) || (existing.status === 'published' ? chapterSlug(existing) : '')
+  const followsChapter = !typedSlug || (existing.status !== 'published' && typedSlug === existing.urlSlug && existing.urlSlug === chapterSlug(existing))
   const track = (pick('track') ?? 'school') as string
   if (!(STUDY_TRACKS as readonly string[]).includes(track)) throw bad('track', 'Choose school material or online course.')
   const title = clean(pick('title'), 240)
@@ -340,6 +411,16 @@ function merge(existing: Doc, body: Doc): Doc {
     contentType,
     chapterNumber,
     summary: String(pick('summary') ?? '').trim().slice(0, 2000),
+    access,
+    intro: plainText(pick('intro'), 2000),
+    learnPoints: articlePart('learnPoints', readList, (v) => listInput(v, 'learnPoints', 200)),
+    keyPoints: articlePart('keyPoints', readList, (v) => listInput(v, 'keyPoints', 300)),
+    questions: articlePart('questions', readQuestions, questionInput),
+    metaTitle: clean(editorPick('metaTitle'), 120),
+    metaDescription: clean(editorPick('metaDescription'), 320),
+    focusKeyword: clean(editorPick('focusKeyword'), 80),
+    shareImage,
+    urlSlug: followsChapter ? '' : typedSlug,
     body: html,
     videos: body.videos !== undefined ? videoInput(body.videos) : readVideos(existing.videos),
     attachmentUrl,
@@ -352,7 +433,7 @@ function merge(existing: Doc, body: Doc): Doc {
     if (!courseCategory) throw bad('courseCategory', 'Course category is required, for example Coding.')
     if (!courseName) throw bad('courseName', 'Course name is required.')
     if (!chapterTitle) throw bad('chapterTitle', 'Lesson title is required.')
-    return { ...data, courseCategory, courseName, chapterTitle, board: null, studentClass: null, subject: null, chapter: null }
+    return { ...data, courseCategory, courseName, chapterTitle, board: null, studentClass: null, subject: null, chapter: null, urlSlug: null }
   }
 
   const board = clean(pick('board'), 40)
@@ -411,15 +492,26 @@ async function settle(actor: StudyActor, data: Doc, status: StudyStatus, body: D
     throw bad('body', 'Write the note or add a video before sending it.')
   }
   const slotKey = buildSlotKey(data)
+  const school = data.track !== 'course'
+  if (school && !data.urlSlug) data.urlSlug = chapterSlug(data)
+  let publishedPath: string | null = null
   if (status === 'published') {
     const res = await findDocs(actor.payload, [{ publishedSlot: { equals: slotKey } }, ...(id ? [{ id: { not_equals: id } }] : [])], { limit: 1 })
     if (res.docs[0]) {
       throw new ServiceError(`A published ${data.contentType} for this chapter already exists: "${res.docs[0].title}". Edit that one instead.`, 409)
     }
+    if (school) {
+      publishedPath = webPath(data).replace('/study-material/', '')
+      // Notes published before web addresses were saved are compared by the address they would have.
+      const same = await findDocs(actor.payload, [...PUBLIC_WHERE, { track: { not_equals: 'course' } }, { board: { equals: data.board } }, { studentClass: { equals: data.studentClass } }, ...(id ? [{ id: { not_equals: id } }] : [])], { limit: 3000, pagination: false })
+      const clash = same.docs.find((d) => webPath(d).replace('/study-material/', '') === publishedPath)
+      if (clash) throw new ServiceError(`The web address "${publishedPath}" is already used by "${clash.title}". Change the web address of one of them.`, 409)
+    }
   }
+  data.readingMinutes = readingMinutes({ body: data.body, intro: data.intro, learnPoints: data.learnPoints, keyPoints: data.keyPoints, questions: data.questions })
   const name = String(actor.user.fullName || actor.user.email || 'Wellfind Reviewer')
   const decided = { reviewedBy: actor.userId, reviewedByName: name, reviewedAt: new Date().toISOString() }
-  const out: Doc = { ...data, status, slotKey, publishedSlot: status === 'published' ? slotKey : null }
+  const out: Doc = { ...data, status, slotKey, publishedSlot: status === 'published' ? slotKey : null, publishedPath, ...(status === 'published' ? { contentUpdatedAt: new Date().toISOString() } : {}) }
   if (status === 'published') return { ...out, rejectionReason: null, ...(current === 'published' ? {} : decided) }
   if (status === 'rejected') {
     if (current === 'rejected' && body.action !== 'reject') return out
@@ -434,7 +526,7 @@ async function settle(actor: StudyActor, data: Doc, status: StudyStatus, body: D
 export async function createStudyMaterial(actor: StudyActor, body: Doc) {
   const status = nextStatus(actor, body, 'draft')
   if (status === 'rejected') throw bad('status', 'A new note cannot start as rejected.')
-  const merged = merge({}, body)
+  const merged = merge({}, body, actor)
   if (actor.isTeacher && merged.track === 'course') throw denied('Online course lessons are written by the Content Manager.')
   if (actor.isContentManager) assertManage(actor, merged)
   const placed = await placeChapter(actor.payload, merged, body.chapterId !== undefined, status === 'published')
@@ -460,7 +552,7 @@ export async function updateStudyMaterial(actor: StudyActor, id: number, body: D
   assertCanChange(actor, existing)
   const current = statusOf(existing)
   const status = nextStatus(actor, body, current)
-  const merged = merge(existing, body)
+  const merged = merge(existing, body, actor)
   if (actor.isTeacher && merged.track === 'course') throw denied('Online course lessons are written by the Content Manager.')
   if (actor.isContentManager) assertManage(actor, merged)
   // Taking a note down or sending it back must work even if its chapter or text no longer passes.
@@ -513,13 +605,23 @@ async function chapterClass(payload: Payload, id: number) {
 /** Published material the website may show: Class 1 to 10 school notes and online course lessons. */
 const PUBLIC_WHERE: Doc[] = [
   { status: { equals: 'published' } },
+  { access: { not_equals: 'private' } },
   { or: [{ track: { equals: 'course' } }, { studentClass: { in: [...PUBLIC_STUDY_CLASSES] } }] },
 ]
 
-const isPublic = (doc: Doc) => doc.status === 'published' && (trackOf(doc) === 'course' || PUBLIC_STUDY_CLASSES.includes(doc.studentClass))
+const isPublic = (doc: Doc) => doc.status === 'published' && accessOf(doc) === 'public' && (trackOf(doc) === 'course' || PUBLIC_STUDY_CLASSES.includes(doc.studentClass))
 
 /** No author or reviewer names: they are personal data of staff and teachers. */
-const publicItem = (doc: Doc) => ({ ...baseView(doc), publishedAt: (doc.reviewedAt as string) || (doc.createdAt as string) })
+const publicItem = (doc: Doc) => {
+  const { access: _access, ...view } = baseView(doc)
+  return {
+    ...view,
+    subjectSlug: subjectSlugOf(doc),
+    path: webPath(doc),
+    publishedAt: (doc.reviewedAt as string) || (doc.createdAt as string),
+    lastUpdated: (doc.contentUpdatedAt as string) || (doc.updatedAt as string),
+  }
+}
 
 const byChapter = (a: Doc, b: Doc) =>
   (a.chapterNumber ?? 9999) - (b.chapterNumber ?? 9999) || String(a.chapterTitle).localeCompare(String(b.chapterTitle), undefined, { numeric: true }) || a.id - b.id
@@ -542,10 +644,10 @@ export async function publicCatalog(payload: Payload) {
       total: mine.length,
       classes: PUBLIC_STUDY_CLASSES.map((studentClass) => {
         const notes = mine.filter((d) => d.studentClass === studentClass)
-        const subjects = new Map<string, { key: string; name: string; count: number }>()
+        const subjects = new Map<string, { key: string; slug: string; name: string; count: number }>()
         for (const d of notes) {
           const key = subjectKey(d.subject)
-          const row = subjects.get(key) ?? { key, name: String(d.subject), count: 0 }
+          const row = subjects.get(key) ?? { key, slug: subjectSlugOf(d), name: String(d.subject), count: 0 }
           row.count += 1
           subjects.set(key, row)
         }
@@ -567,15 +669,42 @@ export async function publicCatalog(payload: Payload) {
   }
 }
 
+/** One published note with its neighbours: the other notes of its subject or course, and the previous and next one. */
+async function noteResponse(payload: Payload, doc: Doc) {
+  const course = trackOf(doc) === 'course'
+  const where: Doc[] = course
+    ? [{ track: { equals: 'course' } }, { courseName: { equals: doc.courseName } }]
+    : [{ track: { not_equals: 'course' } }, { board: { equals: doc.board } }, { studentClass: { equals: doc.studentClass } }]
+  const { docs } = await findDocs(payload, [...PUBLIC_WHERE, ...where], { limit: 3000, pagination: false })
+  const siblings = docs.filter((d) => course || subjectKey(d.subject) === subjectKey(doc.subject)).sort(byChapter)
+  // Previous and next follow the chapter order within one kind of material.
+  const sameKind = siblings.filter((d) => d.contentType === doc.contentType)
+  const at = sameKind.findIndex((d) => d.id === doc.id)
+  const neighbour = (d: Doc | undefined) => (d ? { title: d.title as string, chapterTitle: d.chapterTitle as string, chapterNumber: (d.chapterNumber as number) ?? null, path: webPath(d) } : null)
+  return {
+    doc: { ...publicItem(doc), ...noteContent(doc) },
+    related: siblings.map(publicItem),
+    prev: at > 0 ? neighbour(sameKind[at - 1]) : null,
+    next: at >= 0 ? neighbour(sameKind[at + 1]) : null,
+  }
+}
+
 export async function publicNote(payload: Payload, rawId: string) {
   const id = parsePositiveIntId(rawId)
   const doc = id ? await load(payload, id) : null
   if (!doc || !isPublic(doc)) throw new ServiceError('Study material not found.', 404)
-  const where: Doc[] =
-    trackOf(doc) === 'course'
-      ? [{ track: { equals: 'course' } }, { courseName: { equals: doc.courseName } }]
-      : [{ track: { not_equals: 'course' } }, { board: { equals: doc.board } }, { studentClass: { equals: doc.studentClass } }]
-  const { docs } = await findDocs(payload, [...PUBLIC_WHERE, ...where], { limit: 3000, pagination: false })
-  const siblings = docs.filter((d) => trackOf(doc) === 'course' || subjectKey(d.subject) === subjectKey(doc.subject)).sort(byChapter)
-  return { doc: { ...publicItem(doc), ...noteContent(doc) }, related: siblings.map(publicItem) }
+  return noteResponse(payload, doc)
+}
+
+/** The website address /study-material/<board>/<class>/<subject>/<slug>; every part is a slug. */
+export async function publicNoteByPath(payload: Payload, sp: URLSearchParams) {
+  const board = STUDY_BOARDS.find((b) => slugify(b) === sp.get('board'))
+  const studentClass = PUBLIC_STUDY_CLASSES.find((c) => slugify(c) === sp.get('studentClass'))
+  const subject = sp.get('subject') || ''
+  const slug = sp.get('slug') || ''
+  if (!board || !studentClass || !subject || !slug) throw new ServiceError('Study material not found.', 404)
+  const { docs } = await findDocs(payload, [...PUBLIC_WHERE, { track: { not_equals: 'course' } }, { board: { equals: board } }, { studentClass: { equals: studentClass } }], { limit: 3000, pagination: false })
+  const found = docs.find((d) => subjectSlugOf(d) === subject && slugOf(d) === slug)
+  if (!found) throw new ServiceError('Study material not found.', 404)
+  return noteResponse(payload, await load(payload, found.id))
 }
