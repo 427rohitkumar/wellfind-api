@@ -68,9 +68,10 @@ export async function createBackup(opts: {
   format: BackupFormat
   prefix?: 'wellfind' | 'wellfind_auto'
 }): Promise<BackupFileInfo> {
-  const dbUri = process.env.DATABASE_URI?.trim()
+  // The project-wide variable is DATABASE_URL; DATABASE_URI is kept as a legacy fallback.
+  const dbUri = (process.env.DATABASE_URL || process.env.DATABASE_URI)?.trim()
   if (!dbUri) {
-    throw new Error('DATABASE_URI is not configured on the server.')
+    throw new Error('DATABASE_URL is not configured on the server.')
   }
 
   const scope: BackupScope = opts.scope === 'data_only' ? 'data_only' : 'full'
