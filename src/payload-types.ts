@@ -1041,7 +1041,7 @@ export interface StudyMaterial {
     | boolean
     | null;
   /**
-   * Slide-by-slide module sections: { id, title, body }.
+   * Slide-by-slide module sections: { id, title, body, hinglishBody, summaryBody }.
    */
   sections?:
     | {

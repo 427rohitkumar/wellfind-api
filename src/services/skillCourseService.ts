@@ -1212,3 +1212,94 @@ export async function verifyStudentCoursePayment(
   void notifyCourseEnrollmentConfirmed(payload, updated.id)
   return { settled: true, enrollment: serializeEnrollment(updated) }
 }
+
+/**
+ * Public course detail + syllabus outline (no private lesson HTML/answers exposed)
+ * for wellfindacademic.com/courses/[slug].
+ */
+export async function getPublicSkillCourseDetail(payload: Payload, slugOrId: string) {
+  const clean = String(slugOrId || '').trim()
+  if (!clean) throw new ServiceError('Course not found.', 404)
+
+  const res = await api(payload).find({
+    collection: 'skill-courses',
+    where: {
+      and: [
+        { status: { equals: 'published' } },
+        {
+          or: [
+            { slug: { equals: clean } },
+            ...(/^\d+$/.test(clean) ? [{ id: { equals: Number(clean) } }] : []),
+          ],
+        },
+      ],
+    },
+    limit: 1,
+    depth: 0,
+    overrideAccess: true,
+  })
+  const courseDoc = res.docs[0] as Doc | undefined
+  if (!courseDoc) throw new ServiceError('Course not found.', 404)
+
+  const course = serializeCourse(courseDoc)
+  const linkedName = course.studyCourseName ? String(course.studyCourseName).trim() : ''
+  let studyCourse: { courseName: string; courseCategory: string; description: string; thumbnail: string } | null = null
+  let syllabus: Array<{
+    id: number | string
+    chapterNumber: number | null
+    chapterTitle: string
+    title: string
+    summary: string
+    readingMinutes: number | null
+    sectionCount: number
+    sectionTitles: string[]
+    questionCount: number
+  }> = []
+
+  if (linkedName) {
+    const [studyCourseRes, materialRes] = await Promise.all([
+      api(payload).find({
+        collection: 'study-courses',
+        where: { courseName: { equals: linkedName } },
+        limit: 1,
+        depth: 0,
+        overrideAccess: true,
+      }),
+      findDocs(
+        payload,
+        [{ track: { equals: 'course' } }, { status: { equals: 'published' } }],
+        { limit: 500, pagination: false, select: { body: false } },
+      ),
+    ])
+    const sc = studyCourseRes.docs[0]
+    if (sc) {
+      studyCourse = {
+        courseName: sc.courseName,
+        courseCategory: sc.courseCategory,
+        description: sc.description || '',
+        thumbnail: sc.thumbnail || '',
+      }
+    }
+    const key = norm(linkedName)
+    syllabus = (materialRes.docs as Doc[])
+      .filter((d) => d.courseName && norm(String(d.courseName)) === key)
+      .sort(byChapter)
+      .map((d) => {
+        const secs = Array.isArray(d.sections) ? d.sections : []
+        const qs = Array.isArray(d.questions) ? d.questions : []
+        return {
+          id: d.id,
+          chapterNumber: d.chapterNumber ?? null,
+          chapterTitle: d.chapterTitle || '',
+          title: d.title,
+          summary: d.summary || d.intro || '',
+          readingMinutes: d.readingMinutes || null,
+          sectionCount: secs.length,
+          sectionTitles: secs.map((s: any) => String(s?.title || '').trim()).filter(Boolean),
+          questionCount: qs.length,
+        }
+      })
+  }
+
+  return { course, studyCourse, syllabus }
+}
