@@ -86,8 +86,12 @@ function cleanTag(raw: string): string | null {
   return close ? `</${name}>` : `<${name}${formatting(name, raw)}>`
 }
 
+const isRichCodeDocument = (s: string) => /<style[\s>]|<script[\s>]|<!doctype\b|<html\b/i.test(s)
+
 export function cleanNoteHtml(input: unknown): string {
-  const html = String(input ?? '')
+  const raw = String(input ?? '')
+  if (isRichCodeDocument(raw)) return raw.trim().slice(0, 200000)
+  const html = raw
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<(script|style|iframe|object|svg|math|template)\b[\s\S]*?<\/\1\s*>/gi, '')
   let out = ''
@@ -106,7 +110,7 @@ const hasMarkup = (s: string) => /<\/?(p|br|div|h[2-4]|ul|ol|li|b|i|u|strong|em|
 /** Notes saved before the editor were plain text; line breaks become paragraphs. */
 export function noteHtml(input: unknown): string {
   const raw = String(input ?? '').trim()
-  if (!raw || hasMarkup(raw)) return cleanNoteHtml(raw)
+  if (!raw || hasMarkup(raw) || isRichCodeDocument(raw)) return cleanNoteHtml(raw)
   return raw
     .split(/\n\s*\n/)
     .map((block) => `<p>${escapeText(block.trim()).replace(/\n/g, '<br>')}</p>`)
