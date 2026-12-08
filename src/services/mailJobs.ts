@@ -119,3 +119,109 @@ export async function runMonthlyPayoutJob(payload: Payload, month: string): Prom
   }
   return result
 }
+
+/**
+ * Sends monthly tuition fee reminders to parents of live allocations that have not paid for `month` (`YYYY-MM`).
+ * Deduplicated once per allocation + billing month.
+ */
+export async function runTuitionFeeReminderJob(
+  payload: Payload,
+  month: string,
+  publicBaseUrl?: string,
+): Promise<JobResult> {
+  const result = emptyResult('tuition_fee_reminder')
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    result.details.push('Month must look like 2026-11.')
+    return result
+  }
+
+  const { createTuitionPaymentLink, formatInvoiceNumber } = await import('@/services/tuitionPaymentService')
+  const { getTestRecordSets } = await import('@/services/finance/testRecordFilter')
+  const { extractRelationId } = await import('@/lib/studentValidation')
+
+  const [allocRes, paidRes, testSets] = await Promise.all([
+    (payload as any).find({
+      collection: 'teacher-allocations',
+      where: { status: { in: ['assigned', 'accepted', 'active'] } },
+      limit: 1000,
+      depth: 1,
+      overrideAccess: true,
+    }),
+    (payload as any).find({
+      collection: 'payments',
+      where: {
+        and: [
+          { category: { equals: 'tuition_fee' } },
+          { billingMonth: { equals: month } },
+          { status: { equals: 'paid' } },
+        ],
+      },
+      limit: 1000,
+      depth: 0,
+      overrideAccess: true,
+    }),
+    getTestRecordSets(payload),
+  ])
+
+  const paidAllocIds = new Set<number>(
+    (paidRes.docs as Record<string, any>[])
+      .map((p) => Number(extractRelationId(p.allocation)))
+      .filter((id) => Number.isFinite(id) && id > 0),
+  )
+
+  const monthLabel = new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-IN', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
+  const baseUrl = (publicBaseUrl || process.env.NEXT_PUBLIC_SITE_URL || 'https://wellfindacademic.com').replace(/\/+$/, '')
+
+  for (const alloc of allocRes.docs as Record<string, any>[]) {
+    if (testSets.testAllocationIds.has(Number(alloc.id))) continue
+    if (paidAllocIds.has(Number(alloc.id))) continue
+    if (typeof alloc.monthlyFee !== 'number' || alloc.monthlyFee <= 0) continue
+
+    const student = (typeof alloc.student === 'object' ? alloc.student : {}) as Record<string, any>
+    result.considered += 1
+    if (!student.parentEmail) {
+      result.skipped += 1
+      result.details.push(`${student.name || `Allocation #${alloc.id}`}: no parentEmail on file`)
+      continue
+    }
+
+    const link = await createTuitionPaymentLink(
+      payload,
+      Number(alloc.id),
+      { billingMonth: month, sendEmail: false },
+      { id: 0, email: 'cron@wellfindacademic.com', role: 'super_admin' } as any,
+      baseUrl,
+    ).catch(() => null)
+    if (!link) {
+      result.failed += 1
+      continue
+    }
+
+    const outcome = await sendTemplatedEmail({
+      payload,
+      template: 'tuition_fee_reminder',
+      to: student.parentEmail,
+      toName: student.parentName || student.name,
+      data: {
+        name: student.parentName || student.name || 'Parent',
+        studentName: student.name || 'Student',
+        subject: alloc.subject || 'Home Tuition',
+        month: monthLabel,
+        amount: `₹${Number(alloc.monthlyFee).toLocaleString('en-IN')}`,
+        invoiceNumber: formatInvoiceNumber(alloc.id, month),
+        paymentUrl: link.paymentUrl,
+      },
+      relatedType: 'teacher-allocation',
+      relatedId: alloc.id,
+      dedupeKey: `tuition_reminder:${month}:${alloc.id}`,
+    })
+    tally(result, outcome.status)
+    if (outcome.error && outcome.status !== 'duplicate') result.details.push(`${student.parentEmail}: ${outcome.error}`)
+  }
+
+  return result
+}

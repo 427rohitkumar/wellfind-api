@@ -1,10 +1,10 @@
 import { getPayload } from 'payload'
 import config from '@/payload.config'
-import { apiError, apiSuccess, handleRouteError, parseJsonObject, requireSuperAdmin } from '@/lib/api'
-import { runMonthlyPayoutJob, runRegistrationExpiryJob } from '@/services/mailJobs'
+import { apiError, apiSuccess, getPublicWebBaseUrl, handleRouteError, parseJsonObject, requireSuperAdmin } from '@/lib/api'
+import { runMonthlyPayoutJob, runRegistrationExpiryJob, runTuitionFeeReminderJob } from '@/services/mailJobs'
 
 /**
- * POST /api/admin/mail/jobs  { job: 'registration_expiry' | 'monthly_payout', month?: 'YYYY-MM' }
+ * POST /api/admin/mail/jobs  { job: 'registration_expiry' | 'monthly_payout' | 'tuition_fee_reminder', month?: 'YYYY-MM' }
  * Runs a scheduled mail job on demand (super_admin) or from a scheduler that sends the
  * `x-cron-secret` header matching the CRON_SECRET environment variable.
  */
@@ -32,7 +32,13 @@ export async function POST(request: Request): Promise<Response> {
       if (result.details[0] === 'Month must look like 2026-11.') return apiError(result.details[0], 400)
       return apiSuccess(result, 'Monthly payout emails processed.')
     }
-    return apiError("Unknown job. Use 'registration_expiry' or 'monthly_payout'.", 400)
+    if (job === 'tuition_fee_reminder') {
+      const month = typeof body.data.month === 'string' ? body.data.month : new Date().toISOString().slice(0, 7)
+      const result = await runTuitionFeeReminderJob(payload, month, getPublicWebBaseUrl(request))
+      if (result.details[0] === 'Month must look like 2026-11.') return apiError(result.details[0], 400)
+      return apiSuccess(result, 'Tuition fee reminder emails processed.')
+    }
+    return apiError("Unknown job. Use 'registration_expiry', 'monthly_payout', or 'tuition_fee_reminder'.", 400)
   } catch (err: unknown) {
     return handleRouteError(err, 'Failed to run the mail job.')
   }

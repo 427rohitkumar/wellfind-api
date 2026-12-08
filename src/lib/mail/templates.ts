@@ -528,6 +528,83 @@ export const templates: Record<string, MailTemplate<any>> = {
       ],
     }),
   },
+
+  tuition_payment_link: {
+    key: 'tuition_payment_link',
+    label: 'Monthly tuition fee payment link',
+    audience: 'any',
+    build: (d, cfg) => ({
+      subject: `Tuition Fee Invoice ${d.invoiceNumber ? `(${d.invoiceNumber}) ` : ''}for ${d.month} — ${d.studentName}`,
+      preheader: `Monthly home tuition fee ${d.amount} for ${d.studentName} (${d.subject})`,
+      blocks: [
+        heading(`Monthly Tuition Fee — ${d.month}`),
+        greet(d.name),
+        p(`Please find the monthly home tuition fee details for ${d.studentName} (${d.subject}). You can pay securely online via UPI, QR, Card, or NetBanking.`),
+        details([
+          ...(d.invoiceNumber ? ([['Invoice No.', d.invoiceNumber]] as Array<[string, string]>) : []),
+          ['Student', d.studentName],
+          ['Subject', d.subject],
+          ['Teacher', d.teacherName || 'Assigned Teacher'],
+          ['Billing Month', d.month],
+          ['Fee Amount', String(d.amount)],
+        ]),
+        button('Pay Tuition Fee Online', d.paymentUrl),
+        note('Once paid, you can view and download your official receipt anytime using the same link.'),
+      ],
+    }),
+  },
+
+  tuition_payment_receipt: {
+    key: 'tuition_payment_receipt',
+    label: 'Tuition fee payment receipt',
+    audience: 'any',
+    build: (d, cfg) => ({
+      subject: `Payment Receipt ${d.receiptNumber} — ${d.month} Tuition Fee`,
+      preheader: `Received ${d.amount} for ${d.studentName} (${d.month})`,
+      blocks: [
+        heading('Payment Receipt Confirmed'),
+        greet(d.name),
+        p(`Thank you! We have received the monthly home tuition fee payment for ${d.studentName} with ${cfg.brandName}.`),
+        details([
+          ['Receipt No.', d.receiptNumber],
+          ...(d.invoiceNumber ? ([['Invoice No.', d.invoiceNumber]] as Array<[string, string]>) : []),
+          ['Student', d.studentName],
+          ['Subject', d.subject],
+          ['Billing Month', d.month],
+          ['Amount Paid', String(d.amount)],
+          ['Payment Method', d.methodLabel || 'Online'],
+          ...(d.referenceNumber ? ([['Reference / UTR', d.referenceNumber]] as Array<[string, string]>) : []),
+          ['Paid On', fmtDate(d.paidAt)],
+        ]),
+        ...(d.receiptUrl ? [button('View & Print Receipt', d.receiptUrl)] : []),
+        note('Please keep this receipt for your records.'),
+      ],
+    }),
+  },
+
+  tuition_fee_reminder: {
+    key: 'tuition_fee_reminder',
+    label: 'Monthly tuition fee reminder',
+    audience: 'any',
+    build: (d, cfg) => ({
+      subject: `Fee Reminder: ${d.month} Tuition Fee (${d.amount}) for ${d.studentName}`,
+      preheader: `Friendly reminder for ${d.studentName}'s ${d.month} home tuition fee`,
+      blocks: [
+        heading(`Tuition Fee Reminder — ${d.month}`),
+        greet(d.name),
+        p(`This is a friendly reminder that the monthly home tuition fee for ${d.studentName} (${d.subject}) for ${d.month} is currently pending.`),
+        details([
+          ...(d.invoiceNumber ? ([['Invoice No.', d.invoiceNumber]] as Array<[string, string]>) : []),
+          ['Student', d.studentName],
+          ['Subject', d.subject],
+          ['Billing Month', d.month],
+          ['Amount Due', String(d.amount)],
+        ]),
+        button('Pay Tuition Fee Now', d.paymentUrl),
+        note(`If you have already paid via Cash or Direct QR, please ignore this reminder or share your UTR with our ${cfg.brandName} team.`),
+      ],
+    }),
+  },
 }
 
 export type TemplateKey = keyof typeof templates

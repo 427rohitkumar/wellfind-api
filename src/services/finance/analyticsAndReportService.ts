@@ -269,7 +269,10 @@ export async function getOverviewDashboard(payload: Payload, sp: URLSearchParams
     (e) => includeTest || !e.isTestRecord,
   )
   const tests = (testsRes.docs as Record<string, any>[]).filter(
-    (t) => includeTest || !testSets.testStudentEnquiryIds.has(Number(extractRelationId(t.studentEnquiry) || 0)),
+    (t) =>
+      includeTest ||
+      (t.payment?.gatewayMode !== 'test' &&
+        !testSets.testStudentEnquiryIds.has(Number(extractRelationId(t.studentEnquiry) || 0))),
   )
   const accounts = accountsRes.docs as Record<string, any>[]
 
@@ -735,11 +738,12 @@ export async function generateFinancialReport(payload: Payload, sp: URLSearchPar
     }
   } else {
     // Detailed ledger-backed reports
+    const includeTest = sp.get('includeTest') === 'true'
     const txnsRes = await (payload as any).find({
       collection: 'financial-transactions',
       where: {
         and: [
-          { isTestMode: { equals: false } },
+          ...(includeTest ? [] : [{ isTestMode: { equals: false } }]),
           { transactionDate: { greater_than_equal: overview.period.startIso } },
           { transactionDate: { less_than_equal: overview.period.endIso } },
         ],
@@ -751,7 +755,7 @@ export async function generateFinancialReport(payload: Payload, sp: URLSearchPar
     })
     const testSets = await getTestRecordSets(payload)
     const serialized = (txnsRes.docs as Record<string, any>[])
-      .filter((t) => !isTestTransaction(t, testSets))
+      .filter((t) => includeTest || !isTestTransaction(t, testSets))
       .map(serializeTransaction)
     columns = [
       { key: 'transactionCode', label: 'Transaction ID' },

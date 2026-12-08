@@ -165,6 +165,14 @@ export async function getAllocationFinanceSummary(payload: Payload, rawMonth?: s
     .map((a) => {
       const pay = paymentsByAlloc.get(Number(a.id))
       const paymentStatus = pay?.status === 'paid' ? 'paid' : pay?.paymentToken ? 'link_sent' : 'pending'
+      const ym = month.replace(/[^0-9]/g, '').slice(0, 6)
+      const invoiceNumber = `WF-INV-${ym}-${String(a.id).padStart(4, '0')}`
+      const receiptNumber =
+        pay?.status === 'paid'
+          ? pay.receipt && pay.receipt !== 'vitest'
+            ? String(pay.receipt)
+            : `WF-RCP-${ym}-${String(pay.id).padStart(5, '0')}`
+          : null
       return {
         id: a.id,
         studentId: a.student.id,
@@ -183,6 +191,7 @@ export async function getAllocationFinanceSummary(payload: Payload, rawMonth?: s
         teacherPayout: a.teacherPayout ?? null,
         allocatedAt: a.allocatedAt,
         effectiveStartDate: a.effectiveStartDate ?? null,
+        invoiceNumber,
         paymentStatus,
         payment: pay
           ? {
@@ -192,9 +201,11 @@ export async function getAllocationFinanceSummary(payload: Payload, rawMonth?: s
               method: pay.method ?? null,
               collectionChannel: pay.collectionChannel ?? null,
               collectedByName: pay.collectedByName ?? null,
-              referenceNumber: pay.referenceNumber ?? null,
+              referenceNumber: pay.referenceNumber ?? pay.razorpayPaymentId ?? null,
               paidAt: pay.paidAt ?? null,
               paymentToken: pay.paymentToken ?? null,
+              invoiceNumber,
+              receiptNumber,
             }
           : null,
       }

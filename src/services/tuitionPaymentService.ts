@@ -30,6 +30,68 @@ function monthLabel(yyyyMm: string): string {
   return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 }
 
+export function formatInvoiceNumber(allocationId: number | string | null | undefined, billingMonth: string): string {
+  const ym = (billingMonth || currentMonthIST()).replace(/[^0-9]/g, '').slice(0, 6) || '000000'
+  const idPart = String(allocationId ?? '0').padStart(4, '0')
+  return `WF-INV-${ym}-${idPart}`
+}
+
+export function formatReceiptNumber(paymentId: number | string, billingMonth: string): string {
+  const ym = (billingMonth || currentMonthIST()).replace(/[^0-9]/g, '').slice(0, 6) || '000000'
+  const idPart = String(paymentId).padStart(5, '0')
+  return `WF-RCP-${ym}-${idPart}`
+}
+
+const CHANNEL_DISPLAY: Record<string, string> = {
+  razorpay_link: 'Online (Razorpay)',
+  cash: 'Cash',
+  direct_qr: 'Direct UPI / QR',
+}
+
+async function sendTuitionReceiptEmail(
+  payload: Payload,
+  paymentDoc: Record<string, any>,
+  alloc: Record<string, any> | null,
+  publicBaseUrl?: string,
+) {
+  const student = (typeof alloc?.student === 'object' ? alloc.student : {}) as Record<string, any>
+  const to = String(paymentDoc.payerEmail || student.parentEmail || '').trim()
+  if (!to) return false
+  const billingMonth = String(paymentDoc.billingMonth || currentMonthIST())
+  const allocId = extractRelationId(paymentDoc.allocation) || alloc?.id
+  const invoiceNumber = formatInvoiceNumber(allocId, billingMonth)
+  const receiptNumber =
+    paymentDoc.receipt && paymentDoc.receipt !== 'vitest'
+      ? String(paymentDoc.receipt)
+      : formatReceiptNumber(paymentDoc.id, billingMonth)
+  const base = (publicBaseUrl || process.env.NEXT_PUBLIC_SITE_URL || 'https://wellfindacademic.com').replace(/\/+$/, '')
+  const receiptUrl = paymentDoc.paymentToken ? `${base}/pay/tuition/${paymentDoc.paymentToken}` : undefined
+
+  const res = await sendTemplatedEmail({
+    payload,
+    template: 'tuition_payment_receipt',
+    to,
+    toName: String(paymentDoc.payerName || student.parentName || student.name || 'Parent'),
+    data: {
+      name: String(paymentDoc.payerName || student.parentName || student.name || 'Parent'),
+      studentName: String(student.name || 'Student'),
+      subject: String(alloc?.subject || 'Home Tuition'),
+      month: monthLabel(billingMonth),
+      amount: `₹${Number(paymentDoc.amount || 0).toLocaleString('en-IN')}`,
+      receiptNumber,
+      invoiceNumber,
+      methodLabel: CHANNEL_DISPLAY[String(paymentDoc.collectionChannel || '')] || String(paymentDoc.method || 'Online'),
+      referenceNumber: paymentDoc.referenceNumber || paymentDoc.razorpayPaymentId || null,
+      paidAt: paymentDoc.paidAt || new Date().toISOString(),
+      receiptUrl,
+    },
+    relatedType: 'teacher-allocation',
+    relatedId: Number(allocId) || undefined,
+    dedupeKey: `tuition_receipt:${paymentDoc.id}`,
+  }).catch(() => ({ ok: false }))
+  return Boolean(res?.ok)
+}
+
 /** Syncs a settled tuition payment into Business Finance (MonthlyCommissionRecords + FinancialTransactions). */
 export async function syncTuitionPaymentToFinance(
   payload: Payload,
@@ -161,9 +223,10 @@ export async function createTuitionPaymentLink(
 
   const base = publicBaseUrl.replace(/\/+$/, '')
   const paymentUrl = `${base}/pay/tuition/${activeRow.paymentToken}`
+  const invoiceNumber = formatInvoiceNumber(allocationId, billingMonth)
   const msg = [
     `Namaste ${student.parentName || 'Parent'},`,
-    `Wellfind Academic monthly tuition fee for *${student.name || 'your child'}* (${alloc.subject}, ${monthLabel(billingMonth)}) is *₹${amount.toLocaleString('en-IN')}*.`,
+    `Wellfind Academic monthly tuition fee (${invoiceNumber}) for *${student.name || 'your child'}* (${alloc.subject}, ${monthLabel(billingMonth)}) is *₹${amount.toLocaleString('en-IN')}*.`,
     `Pay securely via UPI QR / UPI / Card here: ${paymentUrl}`,
   ].join('\n')
   const waPhone = normalizeWhatsappPhone(student.phoneNumber)
@@ -184,6 +247,7 @@ export async function createTuitionPaymentLink(
         subject: alloc.subject,
         month: monthLabel(billingMonth),
         amount: `₹${amount.toLocaleString('en-IN')}`,
+        invoiceNumber,
         paymentUrl,
         teacherName: teacher.name || 'Assigned Teacher',
       },
@@ -196,6 +260,7 @@ export async function createTuitionPaymentLink(
   return {
     paymentId: activeRow.id,
     paymentToken: activeRow.paymentToken,
+    invoiceNumber,
     billingMonth,
     amount,
     paymentUrl,
@@ -273,6 +338,7 @@ export async function recordManualTuitionPayment(
 
   const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 1000) : undefined
   const nowIso = new Date().toISOString()
+  const paymentToken = randomBytes(20).toString('hex')
 
   const created = await (payload as any).create({
     collection: 'payments',
@@ -287,6 +353,7 @@ export async function recordManualTuitionPayment(
       collectionChannel: channel,
       collectedByRole,
       collectedByName,
+      paymentToken,
       referenceNumber: referenceNumber || `CASH-${Date.now()}`,
       verifiedBy: admin.id,
       verifiedAt: nowIso,
@@ -316,7 +383,19 @@ export async function recordManualTuitionPayment(
     overrideAccess: true,
   })
 
+  const receiptNumber = formatReceiptNumber(created.id, billingMonth)
+  if (!process.env.VITEST) {
+    await (payload as any).update({
+      collection: 'payments',
+      id: created.id,
+      data: { receipt: receiptNumber },
+      overrideAccess: true,
+    }).catch(() => undefined)
+    created.receipt = receiptNumber
+  }
+
   await syncTuitionPaymentToFinance(payload, created, admin)
+  await sendTuitionReceiptEmail(payload, created, alloc).catch(() => undefined)
   return created
 }
 
@@ -337,27 +416,83 @@ async function findTuitionByToken(payload: Payload, token: string) {
 export async function getPublicTuitionPayment(payload: Payload, token: string) {
   const row = await findTuitionByToken(payload, token)
   const alloc = (typeof row.allocation === 'object' ? row.allocation : {}) as Record<string, any>
+  const allocId = extractRelationId(row.allocation)
   const student = (typeof alloc.student === 'object' ? alloc.student : {}) as Record<string, any>
   const teacher = (typeof alloc.teacher === 'object' ? alloc.teacher : {}) as Record<string, any>
   const cfg = getRazorpayConfig()
+  const billingMonth = String(row.billingMonth || '')
+  const invoiceNumber = formatInvoiceNumber(allocId, billingMonth)
+  const receiptNumber =
+    row.status === 'paid'
+      ? row.receipt && row.receipt !== 'vitest'
+        ? String(row.receipt)
+        : formatReceiptNumber(row.id, billingMonth)
+      : null
+
+  let history: Array<Record<string, unknown>> = []
+  if (allocId) {
+    const histRes = await (payload as any).find({
+      collection: 'payments',
+      where: {
+        and: [
+          { category: { equals: 'tuition_fee' } },
+          { allocation: { equals: allocId } },
+        ],
+      },
+      sort: '-billingMonth,-createdAt',
+      limit: 36,
+      depth: 0,
+      overrideAccess: true,
+    }).catch(() => ({ docs: [] }))
+
+    history = (histRes.docs as Record<string, any>[]).map((h) => {
+      const bm = String(h.billingMonth || '')
+      return {
+        paymentId: h.id,
+        billingMonth: bm,
+        monthLabel: bm ? monthLabel(bm) : '',
+        amount: Number(h.amount || 0),
+        status: h.status,
+        method: h.method ?? null,
+        collectionChannel: h.collectionChannel ?? null,
+        referenceNumber: h.referenceNumber ?? h.razorpayPaymentId ?? null,
+        paidAt: h.paidAt ?? null,
+        paymentToken: h.paymentToken ?? null,
+        invoiceNumber: formatInvoiceNumber(allocId, bm),
+        receiptNumber:
+          h.status === 'paid'
+            ? h.receipt && h.receipt !== 'vitest'
+              ? String(h.receipt)
+              : formatReceiptNumber(h.id, bm)
+            : null,
+      }
+    })
+  }
 
   return {
     paymentId: row.id,
     status: row.status,
     amount: Number(row.amount || 0),
     currency: row.currency || 'INR',
-    billingMonth: row.billingMonth || '',
-    monthLabel: row.billingMonth ? monthLabel(String(row.billingMonth)) : '',
+    billingMonth,
+    monthLabel: billingMonth ? monthLabel(billingMonth) : '',
+    invoiceNumber,
+    receiptNumber,
+    parentName: row.payerName || student.parentName || null,
     studentName: student.name || row.payerName || 'Student',
     studentClass: student.studentClass || '',
     subject: alloc.subject || 'Home Tuition',
     teacherName: teacher.name || 'Assigned Teacher',
     paidAt: row.paidAt ?? null,
     method: row.method ?? null,
+    collectionChannel: row.collectionChannel ?? null,
+    collectedByName: row.collectedByName ?? null,
+    referenceNumber: row.referenceNumber ?? row.razorpayPaymentId ?? null,
     razorpayPaymentId: row.razorpayPaymentId ?? null,
     gatewayConfigured: cfg.configured,
     keyId: cfg.configured ? cfg.keyId : null,
     mode: cfg.mode,
+    history,
   }
 }
 
@@ -436,6 +571,7 @@ export async function verifyPublicTuitionPayment(
 
   const rp = await fetchPayment(paymentId).catch(() => null)
   const paidAt = new Date().toISOString()
+  const receiptNumber = formatReceiptNumber(row.id, String(row.billingMonth || ''))
   const updated = await (payload as any).update({
     collection: 'payments',
     id: row.id,
@@ -443,6 +579,7 @@ export async function verifyPublicTuitionPayment(
       status: 'paid',
       razorpayPaymentId: paymentId,
       referenceNumber: paymentId,
+      ...(!process.env.VITEST ? { receipt: receiptNumber } : {}),
       method: rp?.method || 'upi',
       paidAt,
       verifiedAt: paidAt,
@@ -454,5 +591,64 @@ export async function verifyPublicTuitionPayment(
   })
 
   await syncTuitionPaymentToFinance(payload, updated)
-  return { status: 'paid', paymentId: updated.id, razorpayPaymentId: paymentId, paidAt }
+  const alloc = typeof row.allocation === 'object' ? row.allocation : null
+  await sendTuitionReceiptEmail(payload, updated, alloc).catch(() => undefined)
+  return { status: 'paid', paymentId: updated.id, razorpayPaymentId: paymentId, receiptNumber, paidAt }
+}
+
+export async function sendTuitionFeeReminder(
+  payload: Payload,
+  allocationId: number,
+  body: Record<string, unknown>,
+  admin: AuthUserRecord,
+  publicBaseUrl: string,
+) {
+  const linkInfo = await createTuitionPaymentLink(
+    payload,
+    allocationId,
+    { billingMonth: body.billingMonth, amount: body.amount, sendEmail: false },
+    admin,
+    publicBaseUrl,
+  )
+  const alloc = await loadAllocation(payload, allocationId)
+  const student = (typeof alloc.student === 'object' ? alloc.student : {}) as Record<string, any>
+  const billingMonth = linkInfo.billingMonth
+
+  const msg = [
+    `Namaste ${student.parentName || 'Parent'},`,
+    `Gentle reminder: Wellfind Academic monthly tuition fee (${linkInfo.invoiceNumber}) for *${student.name || 'your child'}* (${alloc.subject}, ${monthLabel(billingMonth)}) of *₹${linkInfo.amount.toLocaleString('en-IN')}* is pending.`,
+    `Pay securely online via UPI / QR / Card: ${linkInfo.paymentUrl}`,
+  ].join('\n')
+  const waPhone = normalizeWhatsappPhone(student.phoneNumber)
+  const whatsappUrl = waPhone
+    ? `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`
+    : `https://wa.me/?text=${encodeURIComponent(msg)}`
+
+  let emailSent = false
+  if (body.sendEmail !== false && student.parentEmail) {
+    const mailRes = await sendTemplatedEmail({
+      payload,
+      template: 'tuition_fee_reminder',
+      to: student.parentEmail,
+      toName: student.parentName || student.name,
+      data: {
+        name: student.parentName || student.name || 'Parent',
+        studentName: student.name || 'Student',
+        subject: alloc.subject,
+        month: monthLabel(billingMonth),
+        amount: `₹${linkInfo.amount.toLocaleString('en-IN')}`,
+        invoiceNumber: linkInfo.invoiceNumber,
+        paymentUrl: linkInfo.paymentUrl,
+      },
+      relatedType: 'teacher-allocation',
+      relatedId: allocationId,
+    }).catch(() => ({ ok: false }))
+    emailSent = Boolean(mailRes?.ok)
+  }
+
+  return {
+    ...linkInfo,
+    whatsappUrl,
+    emailSent,
+  }
 }

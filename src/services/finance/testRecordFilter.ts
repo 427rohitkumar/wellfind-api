@@ -83,6 +83,22 @@ export async function getTestRecordSets(payload: Payload): Promise<TestRecordSet
 }
 
 export function isTestTransaction(txn: Record<string, any>, sets: TestRecordSets): boolean {
+  if (txn.isTestMode === true) return true
+  if (typeof txn.payment === 'object' && txn.payment !== null && txn.payment.mode === 'test') return true
+  if (
+    typeof txn.studentTestPayment === 'object' &&
+    txn.studentTestPayment !== null &&
+    txn.studentTestPayment.mode === 'test'
+  ) {
+    return true
+  }
+  if (
+    typeof txn.enquiryTest === 'object' &&
+    txn.enquiryTest !== null &&
+    txn.enquiryTest.payment?.gatewayMode === 'test'
+  ) {
+    return true
+  }
   const sid = extractRelId(txn.student)
   if (sid && sets.testStudentIds.has(sid)) return true
   const tid = extractRelId(txn.teacher)
@@ -95,6 +111,7 @@ export function isTestTransaction(txn: Record<string, any>, sets: TestRecordSets
 }
 
 export function isTestPayment(p: Record<string, any>, sets: TestRecordSets): boolean {
+  if (p.mode === 'test') return true
   const teid = extractRelId(p.teacherEnquiry)
   if (teid && sets.testTeacherEnquiryIds.has(teid)) return true
   const tp = extractRelId(p.teacherProfile)

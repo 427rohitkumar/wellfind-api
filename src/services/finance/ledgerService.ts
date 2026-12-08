@@ -220,7 +220,8 @@ export async function listTransactions(payload: Payload, sp: URLSearchParams) {
   const collectionMode = sp.get('collectionMode')
   if (collectionMode && collectionMode !== 'all') and.push({ collectionMode: { equals: collectionMode } })
 
-  if (sp.get('includeTest') !== 'true') {
+  const includeTest = sp.get('includeTest') === 'true'
+  if (!includeTest) {
     and.push({ isTestMode: { equals: false } })
   }
 
@@ -250,8 +251,14 @@ export async function listTransactions(payload: Payload, sp: URLSearchParams) {
     overrideAccess: true,
   })
 
+  const { getTestRecordSets, isTestTransaction } = await import('./testRecordFilter')
+  const testSets = includeTest ? null : await getTestRecordSets(payload)
+  const visibleDocs = (res.docs as Record<string, any>[]).filter(
+    (t) => includeTest || !isTestTransaction(t, testSets!),
+  )
+
   return {
-    docs: (res.docs as Record<string, any>[]).map(serializeTransaction),
+    docs: visibleDocs.map(serializeTransaction),
     totalDocs: Number(res.totalDocs ?? 0),
     totalPages: Number(res.totalPages ?? 1),
     page: Number(res.page ?? page),
@@ -267,6 +274,8 @@ export async function listTransactions(payload: Payload, sp: URLSearchParams) {
  */
 export async function syncExistingOperationalDataToLedger(payload: Payload) {
   const settings = await getFinancialSettings(payload)
+  const { getTestRecordSets } = await import('./testRecordFilter')
+  const testSets = await getTestRecordSets(payload)
 
   // 1. Payments (registration & tuition)
   const payRes = await (payload as any).find({
@@ -335,7 +344,10 @@ export async function syncExistingOperationalDataToLedger(payload: Payload) {
       netAmountPaise: wellfindSharePaise,
       paymentMethod: t.payment?.razorpayOrderId ? 'razorpay' : 'manual',
       paymentStatus: t.payment?.status === 'refunded' ? 'refunded' : 'settled',
-      isTestMode: false,
+      isTestMode:
+        t.payment?.gatewayMode === 'test' ||
+        (typeof t.studentEnquiry === 'object' && t.studentEnquiry !== null && Boolean(t.studentEnquiry.isTestRecord)) ||
+        testSets.testStudentEnquiryIds.has(Number(extractRelationId(t.studentEnquiry) || 0)),
       referenceId: t.payment?.reference || `TEST-${t.id}`,
       description: `${isPhysical ? 'Physical' : 'Online'} Assessment (#${t.id})`,
       enquiryTestId: t.id,
@@ -353,6 +365,11 @@ export async function syncExistingOperationalDataToLedger(payload: Payload) {
   for (const po of payoutRes.docs as Record<string, any>[]) {
     if (po.status && po.status !== 'paid') continue
     const amtPaise = toPaise(po.amount)
+    const tid = extractRelationId(po.teacher)
+    const aid = extractRelationId(po.allocation)
+    const isTestPayout =
+      (tid ? testSets.testTeacherProfileIds.has(Number(tid)) : false) ||
+      (aid ? testSets.testAllocationIds.has(Number(aid)) : false)
     await postLedgerEntry(payload, {
       idempotencyKey: `SYNC:PAYOUT:${po.id}`,
       transactionDate: po.paidAt || po.createdAt,
@@ -367,11 +384,11 @@ export async function syncExistingOperationalDataToLedger(payload: Payload) {
       netAmountPaise: -amtPaise,
       paymentMethod: po.paymentMethod || 'upi',
       paymentStatus: 'settled',
-      isTestMode: false,
+      isTestMode: isTestPayout,
       referenceId: po.utr || po.razorpayPayoutId || po.reference || `PO-${po.id}`,
-      description: `Teacher payout for ${po.month} (Allocation #${extractRelationId(po.allocation)})`,
-      teacherId: extractRelationId(po.teacher) as number | null,
-      allocationId: extractRelationId(po.allocation) as number | null,
+      description: `Teacher payout for ${po.month} (Allocation #${aid})`,
+      teacherId: tid as number | null,
+      allocationId: aid as number | null,
       teacherPayoutId: po.id,
     })
   }
