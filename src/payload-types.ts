@@ -80,6 +80,10 @@ export interface Config {
     'enquiry-tests': EnquiryTest;
     'question-papers': QuestionPaper;
     'syllabus-chapters': SyllabusChapter;
+    'study-books': StudyBook;
+    'study-courses': StudyCourse;
+    'skill-courses': SkillCourse;
+    'course-enrollments': CourseEnrollment;
     'study-materials': StudyMaterial;
     'teaching-sessions': TeachingSession;
     'teacher-feedbacks': TeacherFeedback;
@@ -126,6 +130,10 @@ export interface Config {
     'enquiry-tests': EnquiryTestsSelect<false> | EnquiryTestsSelect<true>;
     'question-papers': QuestionPapersSelect<false> | QuestionPapersSelect<true>;
     'syllabus-chapters': SyllabusChaptersSelect<false> | SyllabusChaptersSelect<true>;
+    'study-books': StudyBooksSelect<false> | StudyBooksSelect<true>;
+    'study-courses': StudyCoursesSelect<false> | StudyCoursesSelect<true>;
+    'skill-courses': SkillCoursesSelect<false> | SkillCoursesSelect<true>;
+    'course-enrollments': CourseEnrollmentsSelect<false> | CourseEnrollmentsSelect<true>;
     'study-materials': StudyMaterialsSelect<false> | StudyMaterialsSelect<true>;
     'teaching-sessions': TeachingSessionsSelect<false> | TeachingSessionsSelect<true>;
     'teacher-feedbacks': TeacherFeedbacksSelect<false> | TeacherFeedbacksSelect<true>;
@@ -820,6 +828,122 @@ export interface SyllabusChapter {
   studentClass: string;
   subject: string;
   name: string;
+  /**
+   * Order of the chapter in its book (study material). Empty = by creation.
+   */
+  position?: number | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "study-books".
+ */
+export interface StudyBook {
+  id: number;
+  board: string;
+  studentClass: string;
+  subject: string;
+  /**
+   * Cover picture of the book (https link). Empty = the default cover.
+   */
+  thumbnail?: string | null;
+  /**
+   * Short text about the book, shown on the book card and page.
+   */
+  description?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "study-courses".
+ */
+export interface StudyCourse {
+  id: number;
+  courseCategory: string;
+  courseName: string;
+  thumbnail?: string | null;
+  description?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "skill-courses".
+ */
+export interface SkillCourse {
+  id: number;
+  title: string;
+  subtitle?: string | null;
+  slug: string;
+  mainCategory?: ('IT' | 'Non-IT') | null;
+  category: string;
+  domain?: string | null;
+  skillLevel?: string | null;
+  instructorName?: string | null;
+  instructorBio?: string | null;
+  thumbnail?: string | null;
+  introVideoUrl?: string | null;
+  introVideoSource?: string | null;
+  introVideoDuration?: string | null;
+  toolsCovered?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  hardwareReq?: string | null;
+  certificateIncluded?: boolean | null;
+  highlights?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  studyCourseName?: string | null;
+  planName?: string | null;
+  durationLabel?: string | null;
+  validityDays?: number | null;
+  regularPrice?: number | null;
+  salePrice: number;
+  razorpayEnabled?: boolean | null;
+  status?: ('published' | 'draft') | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "course-enrollments".
+ */
+export interface CourseEnrollment {
+  id: number;
+  course: number | SkillCourse;
+  student?: (number | null) | User;
+  studentName: string;
+  studentEmail: string;
+  studentPhone?: string | null;
+  studentCity?: string | null;
+  notes?: string | null;
+  paymentToken?: string | null;
+  planName?: string | null;
+  durationLabel?: string | null;
+  amountPaid?: number | null;
+  currency?: string | null;
+  paymentStatus?: ('pending' | 'paid' | 'failed' | 'refunded') | null;
+  paymentGateway?: ('razorpay' | 'manual') | null;
+  razorpayOrderId?: string | null;
+  razorpayPaymentId?: string | null;
+  razorpaySignature?: string | null;
+  purchasedAt?: string | null;
+  expiresAt?: string | null;
+  status?: ('active' | 'expired' | 'cancelled') | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -917,6 +1041,18 @@ export interface StudyMaterial {
     | boolean
     | null;
   /**
+   * Slide-by-slide module sections: { id, title, body }.
+   */
+  sections?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  /**
    * Note HTML.
    */
   body?: string | null;
@@ -936,6 +1072,10 @@ export interface StudyMaterial {
    */
   shareImage?: string | null;
   readingMinutes?: number | null;
+  /**
+   * Order of the topic inside its chapter.
+   */
+  topicOrder?: number | null;
   /**
    * When the published text last changed.
    */
@@ -2106,6 +2246,22 @@ export interface PayloadLockedDocument {
         value: number | SyllabusChapter;
       } | null)
     | ({
+        relationTo: 'study-books';
+        value: number | StudyBook;
+      } | null)
+    | ({
+        relationTo: 'study-courses';
+        value: number | StudyCourse;
+      } | null)
+    | ({
+        relationTo: 'skill-courses';
+        value: number | SkillCourse;
+      } | null)
+    | ({
+        relationTo: 'course-enrollments';
+        value: number | CourseEnrollment;
+      } | null)
+    | ({
         relationTo: 'study-materials';
         value: number | StudyMaterial;
       } | null)
@@ -2666,6 +2822,93 @@ export interface SyllabusChaptersSelect<T extends boolean = true> {
   studentClass?: T;
   subject?: T;
   name?: T;
+  position?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "study-books_select".
+ */
+export interface StudyBooksSelect<T extends boolean = true> {
+  board?: T;
+  studentClass?: T;
+  subject?: T;
+  thumbnail?: T;
+  description?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "study-courses_select".
+ */
+export interface StudyCoursesSelect<T extends boolean = true> {
+  courseCategory?: T;
+  courseName?: T;
+  thumbnail?: T;
+  description?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "skill-courses_select".
+ */
+export interface SkillCoursesSelect<T extends boolean = true> {
+  title?: T;
+  subtitle?: T;
+  slug?: T;
+  mainCategory?: T;
+  category?: T;
+  domain?: T;
+  skillLevel?: T;
+  instructorName?: T;
+  instructorBio?: T;
+  thumbnail?: T;
+  introVideoUrl?: T;
+  introVideoSource?: T;
+  introVideoDuration?: T;
+  toolsCovered?: T;
+  hardwareReq?: T;
+  certificateIncluded?: T;
+  highlights?: T;
+  studyCourseName?: T;
+  planName?: T;
+  durationLabel?: T;
+  validityDays?: T;
+  regularPrice?: T;
+  salePrice?: T;
+  razorpayEnabled?: T;
+  status?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "course-enrollments_select".
+ */
+export interface CourseEnrollmentsSelect<T extends boolean = true> {
+  course?: T;
+  student?: T;
+  studentName?: T;
+  studentEmail?: T;
+  studentPhone?: T;
+  studentCity?: T;
+  notes?: T;
+  paymentToken?: T;
+  planName?: T;
+  durationLabel?: T;
+  amountPaid?: T;
+  currency?: T;
+  paymentStatus?: T;
+  paymentGateway?: T;
+  razorpayOrderId?: T;
+  razorpayPaymentId?: T;
+  razorpaySignature?: T;
+  purchasedAt?: T;
+  expiresAt?: T;
+  status?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -2691,6 +2934,7 @@ export interface StudyMaterialsSelect<T extends boolean = true> {
   learnPoints?: T;
   keyPoints?: T;
   questions?: T;
+  sections?: T;
   body?: T;
   urlSlug?: T;
   publishedPath?: T;
@@ -2699,6 +2943,7 @@ export interface StudyMaterialsSelect<T extends boolean = true> {
   focusKeyword?: T;
   shareImage?: T;
   readingMinutes?: T;
+  topicOrder?: T;
   contentUpdatedAt?: T;
   videos?: T;
   attachmentUrl?: T;

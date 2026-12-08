@@ -17,6 +17,25 @@ export interface NoteQuestion {
   hint: string
 }
 
+export interface AudioSyncCue {
+  start: number
+  end: number
+  text: string
+}
+
+export interface NoteSection {
+  id: string
+  title: string
+  body: string
+  hinglishBody?: string
+  summaryBody?: string
+  audioUrl?: string
+  audioSrtName?: string
+  audioSync?: AudioSyncCue[]
+}
+
+export const MAX_SECTIONS = 40
+export const MAX_AUDIO_CUES = 2000
 export const MAX_QUESTIONS = 60
 export const MAX_POINTS = 12
 
@@ -98,6 +117,76 @@ export function readQuestions(value: unknown): NoteQuestion[] {
       options: q.type === 'mcq' && Array.isArray(q.options) ? q.options.map((o: unknown) => String(o ?? '')).filter(Boolean) : [],
       answer: String(q.answer ?? ''),
       hint: String(q.hint ?? ''),
+    }))
+}
+
+function readAudioSync(raw: unknown): AudioSyncCue[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .slice(0, MAX_AUDIO_CUES)
+    .filter((c) => c && typeof c === 'object')
+    .map((c) => {
+      const cue = c as Partial<AudioSyncCue>
+      const start = Math.max(0, Number(cue.start) || 0)
+      const end = Math.max(start, Number(cue.end) || start)
+      const text = plainText(cue.text, 1000)
+      return { start: Math.round(start * 1000) / 1000, end: Math.round(end * 1000) / 1000, text }
+    })
+    .filter((c) => c.text.length > 0)
+}
+
+function cleanAudioUrl(raw: unknown): string {
+  const url = String(raw ?? '').trim().slice(0, 1000)
+  if (!url) return ''
+  return /^https?:\/\/[^\s]+$/i.test(url) || /^\/api\/media\/file\/[^\s?#]+$/.test(url) ? url : ''
+}
+
+export function sectionInput(raw: unknown, cleanHtml: (v: unknown) => string): NoteSection[] {
+  if (!Array.isArray(raw)) throw new ArticleInputError('sections', 'Sections must be a list.')
+  const rows = raw.filter(
+    (s) =>
+      s &&
+      typeof s === 'object' &&
+      (plainText((s as NoteSection).title, 200) ||
+        cleanHtml((s as NoteSection).body) ||
+        cleanHtml((s as NoteSection).hinglishBody) ||
+        cleanHtml((s as NoteSection).summaryBody)),
+  )
+  if (rows.length > MAX_SECTIONS) throw new ArticleInputError('sections', `Add at most ${MAX_SECTIONS} sections to one module.`)
+  return rows.map((s, i) => {
+    const item = s as Partial<NoteSection>
+    const title = plainText(item.title, 200) || `Section ${i + 1}`
+    const body = cleanHtml(item.body)
+    const hinglishBody = cleanHtml(item.hinglishBody)
+    const summaryBody = cleanHtml(item.summaryBody)
+    const audioUrl = cleanAudioUrl(item.audioUrl)
+    const audioSrtName = plainText(item.audioSrtName, 160)
+    const audioSync = readAudioSync(item.audioSync)
+    const id = plainText(item.id, 60) || `sec-${i + 1}`
+    return { id, title, body, hinglishBody, summaryBody, audioUrl, audioSrtName, audioSync }
+  })
+}
+
+export function readSections(value: unknown): NoteSection[] {
+  return (Array.isArray(value) ? value : [])
+    .filter(
+      (s) =>
+        s &&
+        typeof s === 'object' &&
+        (String((s as NoteSection).title ?? '').trim() ||
+          String((s as NoteSection).body ?? '').trim() ||
+          String((s as NoteSection).hinglishBody ?? '').trim() ||
+          String((s as NoteSection).summaryBody ?? '').trim()),
+    )
+    .map((s, i) => ({
+      id: String((s as NoteSection).id || `sec-${i + 1}`),
+      title: String((s as NoteSection).title || `Section ${i + 1}`),
+      body: String((s as NoteSection).body || ''),
+      hinglishBody: String((s as NoteSection).hinglishBody || ''),
+      summaryBody: String((s as NoteSection).summaryBody || ''),
+      audioUrl: cleanAudioUrl((s as NoteSection).audioUrl),
+      audioSrtName: String((s as NoteSection).audioSrtName || ''),
+      audioSync: readAudioSync((s as NoteSection).audioSync),
     }))
 }
 

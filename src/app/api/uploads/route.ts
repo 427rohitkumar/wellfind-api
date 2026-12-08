@@ -2,11 +2,13 @@ import { apiError, apiSuccess, handleRouteError, requireActiveUser } from '@/lib
 import { canWrite } from '@/lib/permissions'
 import { resolveStudyActor } from '@/services/studyMaterialService'
 import {
+  deleteStudyAudio,
   listOwnDocuments,
   uploadAvatar,
   uploadDocument,
   uploadCourseThumbnail,
   uploadCourseVideo,
+  uploadStudyAudio,
   uploadStudyImage,
 } from '@/services/uploadService'
 
@@ -46,6 +48,12 @@ export async function POST(request: Request): Promise<Response> {
       return apiSuccess(await uploadStudyImage(auth.payload, auth.user, formData), 'Image uploaded.', 201)
     }
 
+    if (purpose === 'study-audio') {
+      const actor = await resolveStudyActor(request)
+      if (!actor.ok) return actor.response
+      return apiSuccess(await uploadStudyAudio(auth.payload, auth.user, formData), 'Audio uploaded.', 201)
+    }
+
     if (purpose === 'avatar') return apiSuccess(await uploadAvatar(auth.payload, auth.user, formData), 'Profile photo updated.', 201)
     if (purpose === 'document') return apiSuccess(await uploadDocument(auth.payload, auth.user, formData), 'File uploaded.', 201)
     return apiError("purpose must be 'avatar', 'document', 'course-thumbnail', 'course-video' or 'study-image'.", 400, [{ field: 'purpose', message: 'Invalid purpose.' }])
@@ -63,5 +71,36 @@ export async function GET(request: Request): Promise<Response> {
     return apiSuccess(await listOwnDocuments(auth.payload, auth.user, Number.isInteger(userId) && userId > 0 ? userId : undefined), 'Files fetched successfully.')
   } catch (err: unknown) {
     return handleRouteError(err, 'Failed to fetch files.')
+  }
+}
+
+/** DELETE /api/uploads?purpose=study-audio&url=... : removes an uploaded study audio file from Cloudinary/media. */
+export async function DELETE(request: Request): Promise<Response> {
+  try {
+    const auth = await requireActiveUser(request)
+    if (!auth.ok) return auth.response
+
+    const reqUrl = new URL(request.url)
+    let purpose = reqUrl.searchParams.get('purpose') || ''
+    let url = reqUrl.searchParams.get('url') || ''
+    if (!url) {
+      try {
+        const body = (await request.json()) as { purpose?: string; url?: string }
+        if (body?.purpose) purpose = body.purpose
+        if (body?.url) url = body.url
+      } catch {
+        // ignore empty body
+      }
+    }
+
+    if (purpose !== 'study-audio') {
+      return apiError("purpose must be 'study-audio'.", 400, [{ field: 'purpose', message: 'Invalid purpose.' }])
+    }
+    const actor = await resolveStudyActor(request)
+    if (!actor.ok) return actor.response
+
+    return apiSuccess(await deleteStudyAudio(auth.payload, url), 'Audio deleted from server.')
+  } catch (err: unknown) {
+    return handleRouteError(err, 'Failed to delete the file.')
   }
 }

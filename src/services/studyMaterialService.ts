@@ -21,14 +21,15 @@ import { cleanNoteHtml, hasNoteText, noteHtml, noteSlug, readVideos, youtubeId, 
 import {
   ArticleInputError,
   STUDY_ACCESS,
-  chapterSlug,
   isSharedImage,
   listInput,
   plainText,
   questionInput,
   readList,
   readQuestions,
+  readSections,
   readingMinutes,
+  sectionInput,
   slugify,
   type StudyAccess,
 } from '@/lib/studyArticle'
@@ -36,9 +37,10 @@ import { isBoard, paperFits, subjectKey } from '@/lib/syllabus'
 import { extractRelationId, parsePositiveIntId } from '@/lib/studentValidation'
 import { ServiceError } from '@/services/studentService'
 import { addChapters, deleteChapter, listChapters, renameChapter } from '@/services/syllabusService'
+import { syncBook } from '@/services/studyBookService'
 import { findTeacherProfileForUser } from '@/services/teacherAllocationService'
 
-type Doc = Record<string, any>
+export type Doc = Record<string, any>
 
 export interface StudyActor {
   payload: Payload
@@ -52,11 +54,11 @@ export interface StudyActor {
   allocatedClasses: string[] | null
 }
 
-const bad = (field: string, message: string) => new ServiceError(message, 400, [{ field, message }])
-const denied = (message: string) => new ServiceError(message, 403)
-const clean = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
-const norm = (v: unknown) => String(v ?? '').toLowerCase().replace(/\s+/g, ' ').trim()
-const relId = (v: unknown): number | null => {
+export const bad = (field: string, message: string) => new ServiceError(message, 400, [{ field, message }])
+export const denied = (message: string) => new ServiceError(message, 403)
+export const clean = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
+export const norm = (v: unknown) => String(v ?? '').toLowerCase().replace(/\s+/g, ' ').trim()
+export const relId = (v: unknown): number | null => {
   const id = Number(extractRelationId(v))
   return Number.isInteger(id) && id > 0 ? id : null
 }
@@ -96,7 +98,7 @@ export async function resolveStudyActor(request: Request): Promise<{ ok: true; a
   }
 }
 
-const isEditor = (actor: StudyActor) => actor.isSuperAdmin || actor.isContentManager
+export const isEditor = (actor: StudyActor) => actor.isSuperAdmin || actor.isContentManager
 
 /** May this super admin or Content Manager change material of this track and class? */
 export function canManage(actor: StudyActor, doc: { track?: unknown; studentClass?: unknown }): boolean {
@@ -106,11 +108,11 @@ export function canManage(actor: StudyActor, doc: { track?: unknown; studentClas
   return actor.allocatedClasses.includes(String(doc.studentClass))
 }
 
-function assertManage(actor: StudyActor, doc: { track?: unknown; studentClass?: unknown }) {
+export function assertManage(actor: StudyActor, doc: { track?: unknown; studentClass?: unknown }) {
   if (!canManage(actor, doc)) throw denied(`You manage ${actor.allocatedClasses?.join(', ')} only. ${String(doc.studentClass)} is outside your classes.`)
 }
 
-const trackOf = (doc: Doc): StudyTrack => (doc.track === 'course' ? 'course' : 'school')
+export const trackOf = (doc: Doc): StudyTrack => (doc.track === 'course' ? 'course' : 'school')
 const statusOf = (doc: Doc): StudyStatus => ((STUDY_STATUSES as readonly string[]).includes(doc.status) ? doc.status : 'draft')
 
 export function buildSlotKey(doc: Doc): string {
@@ -118,23 +120,27 @@ export function buildSlotKey(doc: Doc): string {
     trackOf(doc) === 'course'
       ? ['course', norm(doc.courseName)]
       : [norm(doc.board), norm(doc.studentClass), subjectKey(doc.subject)]
-  return [...place, norm(doc.chapterTitle), norm(doc.contentType)].join('::')
+  return [...place, norm(doc.chapterTitle), norm(doc.contentType), ...(trackOf(doc) === 'course' ? [] : [norm(doc.title)])].join('::')
 }
 
 /* ------------------------------ Views ------------------------------ */
 
 /** Everything but the note itself, for lists. */
-const LIST_SELECT = { body: false, questions: false } as const
+const LIST_SELECT = { body: false, questions: false, sections: false } as const
 
-const accessOf = (doc: Doc): StudyAccess => (doc.access === 'private' ? 'private' : 'public')
+export const accessOf = (doc: Doc): StudyAccess => (doc.access === 'private' ? 'private' : 'public')
 /** The last part of the web address: the saved one, or the one the chapter would give. */
-const slugOf = (doc: Doc): string => (doc.urlSlug as string) || chapterSlug(doc)
-const subjectSlugOf = (doc: Doc): string => slugify(subjectKey(doc.subject)) || 'subject'
+export const RESERVED_SLUG = 'practice-questions'
+export const defaultSlug = (doc: Doc): string => slugify(doc.title) || 'topic'
+export const slugOf = (doc: Doc): string => (doc.urlSlug as string) || defaultSlug(doc)
+/** `chapter-3`: the chapter's place in its book. */
+export const chapterSegment = (doc: Doc): string => (Number.isInteger(Number(doc.chapterNumber)) && Number(doc.chapterNumber) > 0 ? `chapter-${Number(doc.chapterNumber)}` : slugify(doc.chapterTitle) || 'chapter')
+export const subjectSlugOf = (doc: Doc): string => slugify(subjectKey(doc.subject)) || 'subject'
 /** Website address of a note. Course lessons have no chapter address and open under /read. */
-const webPath = (doc: Doc): string =>
+export const webPath = (doc: Doc): string =>
   trackOf(doc) === 'course'
     ? `/study-material/read/${noteSlug(doc.title, doc.id)}`
-    : `/study-material/${slugify(doc.board)}/${slugify(doc.studentClass)}/${subjectSlugOf(doc)}/${slugOf(doc)}`
+    : `/study-material/${slugify(doc.board)}/${slugify(doc.studentClass)}/${subjectSlugOf(doc)}/${chapterSegment(doc)}/${slugOf(doc)}`
 
 function baseView(doc: Doc) {
   return {
@@ -149,6 +155,7 @@ function baseView(doc: Doc) {
     courseName: (doc.courseName as string) || '',
     chapterNumber: (doc.chapterNumber as number) ?? null,
     chapterTitle: (doc.chapterTitle as string) || '',
+    topicOrder: (doc.topicOrder as number) ?? null,
     contentType: doc.contentType as string,
     summary: (doc.summary as string) || '',
     videoCount: readVideos(doc.videos).length,
@@ -159,13 +166,15 @@ function baseView(doc: Doc) {
   }
 }
 
-const noteContent = (doc: Doc) => {
+export const noteContent = (doc: Doc) => {
   const learnPoints = readList(doc.learnPoints)
   const keyPoints = readList(doc.keyPoints)
   const questions = readQuestions(doc.questions)
+  const sections = readSections(doc.sections)
   const body = noteHtml(doc.body)
   return {
     body,
+    sections,
     videos: readVideos(doc.videos),
     intro: (doc.intro as string) || '',
     learnPoints,
@@ -209,7 +218,7 @@ export function serializeStudyMaterial(doc: Doc, actor: StudyActor, full = false
 
 /* ------------------------------ Reading ------------------------------ */
 
-async function findDocs(payload: Payload, where: Doc[], extra: Doc = {}) {
+export async function findDocs(payload: Payload, where: Doc[], extra: Doc = {}) {
   return (payload as any).find({
     collection: 'study-materials',
     where: where.length ? { and: where } : {},
@@ -246,7 +255,7 @@ function filters(sp: URLSearchParams): Doc[] {
 }
 
 /** The class, subject and board of the teacher's current students. */
-async function studentPlaces(actor: StudyActor) {
+export async function studentPlaces(actor: StudyActor) {
   const profile = await findTeacherProfileForUser(actor.payload, actor.userId)
   if (!profile) return []
   const res = await (actor.payload as any).find({
@@ -338,7 +347,7 @@ export async function studySummary(actor: StudyActor) {
   }
 }
 
-async function load(payload: Payload, id: number): Promise<Doc> {
+export async function load(payload: Payload, id: number): Promise<Doc> {
   const doc = await (payload as any).findByID({ collection: 'study-materials', id, depth: 0, disableErrors: true, overrideAccess: true })
   if (!doc) throw new ServiceError('Study material not found.', 404)
   return doc as Doc
@@ -386,9 +395,13 @@ function merge(existing: Doc, body: Doc, actor: StudyActor): Doc {
   if (!(STUDY_ACCESS as readonly string[]).includes(access)) throw bad('access', 'Choose public or private.')
   const shareImage = clean(editorPick('shareImage'), 1000)
   if (shareImage && !isSharedImage(shareImage)) throw bad('shareImage', 'The share picture must be an uploaded picture or a web address starting with https://.')
-  // An address made from the chapter follows the chapter until the note is published; a typed one stays.
-  const typedSlug = slugify(editorPick('urlSlug')) || (existing.status === 'published' ? chapterSlug(existing) : '')
-  const followsChapter = !typedSlug || (existing.status !== 'published' && typedSlug === existing.urlSlug && existing.urlSlug === chapterSlug(existing))
+  // An address made from the title follows the title until the topic is published; a typed one stays.
+  const typedSlug = slugify(editorPick('urlSlug')) || (existing.status === 'published' ? defaultSlug(existing) : '')
+  const followsChapter = !typedSlug || (existing.status !== 'published' && typedSlug === existing.urlSlug && existing.urlSlug === defaultSlug(existing))
+  if (typedSlug === RESERVED_SLUG) throw bad('urlSlug', `"${RESERVED_SLUG}" is kept for the chapter's practice page. Choose another address.`)
+  const rawOrder = pick('topicOrder')
+  const topicOrder = rawOrder === undefined || rawOrder === null || rawOrder === '' ? null : Number(rawOrder)
+  if (topicOrder !== null && (!Number.isInteger(topicOrder) || topicOrder < 1)) throw bad('topicOrder', 'The topic order must be 1 or greater.')
   const track = (pick('track') ?? 'school') as string
   if (!(STUDY_TRACKS as readonly string[]).includes(track)) throw bad('track', 'Choose school material or online course.')
   const title = clean(pick('title'), 240)
@@ -400,7 +413,18 @@ function merge(existing: Doc, body: Doc, actor: StudyActor): Doc {
   const chapterNumber = rawNumber === undefined || rawNumber === null || rawNumber === '' ? null : Number(rawNumber)
   if (chapterNumber !== null && (!Number.isInteger(chapterNumber) || chapterNumber < 1)) throw bad('chapterNumber', 'Chapter or lesson number must be 1 or greater.')
 
-  const html = body.body !== undefined ? cleanNoteHtml(body.body) : String(existing.body ?? '')
+  const sections =
+    body.sections !== undefined
+      ? sectionInput(body.sections, cleanNoteHtml)
+      : readSections(existing.sections)
+  const rawHtml = body.body !== undefined ? cleanNoteHtml(body.body) : String(existing.body ?? '')
+  // Keep body populated from sections when sections are used so search, reading time, and legacy readers stay in sync.
+  const html =
+    sections.length > 0 && (!rawHtml || body.sections !== undefined)
+      ? sections
+          .map((s) => `<h2>${s.title.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</h2>\n${s.body}`)
+          .join('\n')
+      : rawHtml
   if (html.length > 200000) throw bad('body', 'The note is too long. Split it into two notes.')
   const attachmentUrl = clean(pick('attachmentUrl'), 1000)
   if (body.attachmentUrl !== undefined && attachmentUrl && !/^https?:\/\//i.test(attachmentUrl)) throw bad('attachmentUrl', 'The link must start with http:// or https://.')
@@ -410,12 +434,14 @@ function merge(existing: Doc, body: Doc, actor: StudyActor): Doc {
     title,
     contentType,
     chapterNumber,
+    topicOrder,
     summary: String(pick('summary') ?? '').trim().slice(0, 2000),
     access,
     intro: plainText(pick('intro'), 2000),
     learnPoints: articlePart('learnPoints', readList, (v) => listInput(v, 'learnPoints', 200)),
     keyPoints: articlePart('keyPoints', readList, (v) => listInput(v, 'keyPoints', 300)),
     questions: articlePart('questions', readQuestions, questionInput),
+    sections,
     metaTitle: clean(editorPick('metaTitle'), 120),
     metaDescription: clean(editorPick('metaDescription'), 320),
     focusKeyword: clean(editorPick('focusKeyword'), 80),
@@ -463,7 +489,7 @@ async function placeChapter(payload: Payload, data: Doc, chosen: boolean, publis
   let match = data.chapter ? list.find((c) => c.id === Number(data.chapter)) : undefined
   if (data.chapter && !match && chosen) throw bad('chapterId', 'The chosen chapter does not belong to this board, class and subject.')
   match ??= list.find((c) => norm(c.name) === norm(data.chapterTitle))
-  if (match) return { ...data, chapter: match.id, chapterTitle: match.name }
+  if (match) return { ...data, chapter: match.id, chapterTitle: match.name, chapterNumber: list.indexOf(match) + 1 }
   if (!data.chapterTitle) throw bad('chapterTitle', 'Choose a chapter or write its title.')
   if (publishing) throw bad('chapterId', `"${data.chapterTitle}" is not in the chapter list of ${data.board}, ${data.studentClass}, ${data.subject}. Add it to the list or choose a chapter, then publish.`)
   return { ...data, chapter: null }
@@ -493,7 +519,8 @@ async function settle(actor: StudyActor, data: Doc, status: StudyStatus, body: D
   }
   const slotKey = buildSlotKey(data)
   const school = data.track !== 'course'
-  if (school && !data.urlSlug) data.urlSlug = chapterSlug(data)
+  if (school && !data.urlSlug) data.urlSlug = defaultSlug(data)
+  if (school && data.urlSlug === RESERVED_SLUG) throw bad('title', `A topic cannot be called "${RESERVED_SLUG}": that address is the chapter's practice page.`)
   let publishedPath: string | null = null
   if (status === 'published') {
     const res = await findDocs(actor.payload, [{ publishedSlot: { equals: slotKey } }, ...(id ? [{ id: { not_equals: id } }] : [])], { limit: 1 })
@@ -530,6 +557,16 @@ export async function createStudyMaterial(actor: StudyActor, body: Doc) {
   if (actor.isTeacher && merged.track === 'course') throw denied('Online course lessons are written by the Content Manager.')
   if (actor.isContentManager) assertManage(actor, merged)
   const placed = await placeChapter(actor.payload, merged, body.chapterId !== undefined, status === 'published')
+  if (placed.track !== 'course' && !placed.topicOrder) {
+    const same = await findDocs(actor.payload, [{ track: { not_equals: 'course' } }, { board: { equals: placed.board } }, { studentClass: { equals: placed.studentClass } }, { chapterTitle: { equals: placed.chapterTitle } }], { limit: 1000, pagination: false })
+    placed.topicOrder = same.docs.filter((d) => subjectKey(d.subject) === subjectKey(placed.subject)).reduce((max, d) => Math.max(max, Number(d.topicOrder) || 0), 0) + 1
+  }
+  if (placed.track === 'course' && !placed.topicOrder) {
+    const same = await findDocs(actor.payload, [{ track: { equals: 'course' } }], { limit: 5000, pagination: false, select: { body: false } })
+    const order = same.docs.filter((d) => norm(d.courseName) === norm(placed.courseName)).reduce((max, d) => Math.max(max, Number(d.topicOrder) || 0), 0) + 1
+    placed.topicOrder = order
+    placed.chapterNumber = order
+  }
   const data = await settle(actor, placed, status, body, null)
   const created = await (actor.payload as any).create({
     collection: 'study-materials',
@@ -590,7 +627,10 @@ export const studyChapters = {
   },
   async remove(actor: StudyActor, id: number) {
     assertChapterAccess(actor, await chapterClass(actor.payload, id))
-    return deleteChapter(actor.payload, id)
+    const chapter = await (actor.payload as any).findByID({ collection: 'syllabus-chapters', id, depth: 0, overrideAccess: true })
+    const gone = await deleteChapter(actor.payload, id)
+    await syncBook(actor.payload, chapter)
+    return gone
   },
 }
 
@@ -603,16 +643,16 @@ async function chapterClass(payload: Payload, id: number) {
 /* ------------------------------ Public website ------------------------------ */
 
 /** Published material the website may show: Class 1 to 10 school notes and online course lessons. */
-const PUBLIC_WHERE: Doc[] = [
+export const PUBLIC_WHERE: Doc[] = [
   { status: { equals: 'published' } },
   { access: { not_equals: 'private' } },
   { or: [{ track: { equals: 'course' } }, { studentClass: { in: [...PUBLIC_STUDY_CLASSES] } }] },
 ]
 
-const isPublic = (doc: Doc) => doc.status === 'published' && accessOf(doc) === 'public' && (trackOf(doc) === 'course' || PUBLIC_STUDY_CLASSES.includes(doc.studentClass))
+export const isPublic = (doc: Doc) => doc.status === 'published' && accessOf(doc) === 'public' && (trackOf(doc) === 'course' || PUBLIC_STUDY_CLASSES.includes(doc.studentClass))
 
 /** No author or reviewer names: they are personal data of staff and teachers. */
-const publicItem = (doc: Doc) => {
+export const publicItem = (doc: Doc) => {
   const { access: _access, ...view } = baseView(doc)
   return {
     ...view,
@@ -623,8 +663,8 @@ const publicItem = (doc: Doc) => {
   }
 }
 
-const byChapter = (a: Doc, b: Doc) =>
-  (a.chapterNumber ?? 9999) - (b.chapterNumber ?? 9999) || String(a.chapterTitle).localeCompare(String(b.chapterTitle), undefined, { numeric: true }) || a.id - b.id
+export const byChapter = (a: Doc, b: Doc) =>
+  (a.chapterNumber ?? 9999) - (b.chapterNumber ?? 9999) || (a.topicOrder ?? 9999) - (b.topicOrder ?? 9999) || String(a.chapterTitle).localeCompare(String(b.chapterTitle), undefined, { numeric: true }) || a.id - b.id
 
 export async function publicList(payload: Payload, sp: URLSearchParams) {
   const subject = subjectKey(sp.get('subject'))
@@ -667,44 +707,4 @@ export async function publicCatalog(payload: Payload) {
     courses: [...courses.values()].sort((a, b) => `${a.courseCategory} ${a.courseName}`.localeCompare(`${b.courseCategory} ${b.courseName}`)),
     total: docs.length,
   }
-}
-
-/** One published note with its neighbours: the other notes of its subject or course, and the previous and next one. */
-async function noteResponse(payload: Payload, doc: Doc) {
-  const course = trackOf(doc) === 'course'
-  const where: Doc[] = course
-    ? [{ track: { equals: 'course' } }, { courseName: { equals: doc.courseName } }]
-    : [{ track: { not_equals: 'course' } }, { board: { equals: doc.board } }, { studentClass: { equals: doc.studentClass } }]
-  const { docs } = await findDocs(payload, [...PUBLIC_WHERE, ...where], { limit: 3000, pagination: false })
-  const siblings = docs.filter((d) => course || subjectKey(d.subject) === subjectKey(doc.subject)).sort(byChapter)
-  // Previous and next follow the chapter order within one kind of material.
-  const sameKind = siblings.filter((d) => d.contentType === doc.contentType)
-  const at = sameKind.findIndex((d) => d.id === doc.id)
-  const neighbour = (d: Doc | undefined) => (d ? { title: d.title as string, chapterTitle: d.chapterTitle as string, chapterNumber: (d.chapterNumber as number) ?? null, path: webPath(d) } : null)
-  return {
-    doc: { ...publicItem(doc), ...noteContent(doc) },
-    related: siblings.map(publicItem),
-    prev: at > 0 ? neighbour(sameKind[at - 1]) : null,
-    next: at >= 0 ? neighbour(sameKind[at + 1]) : null,
-  }
-}
-
-export async function publicNote(payload: Payload, rawId: string) {
-  const id = parsePositiveIntId(rawId)
-  const doc = id ? await load(payload, id) : null
-  if (!doc || !isPublic(doc)) throw new ServiceError('Study material not found.', 404)
-  return noteResponse(payload, doc)
-}
-
-/** The website address /study-material/<board>/<class>/<subject>/<slug>; every part is a slug. */
-export async function publicNoteByPath(payload: Payload, sp: URLSearchParams) {
-  const board = STUDY_BOARDS.find((b) => slugify(b) === sp.get('board'))
-  const studentClass = PUBLIC_STUDY_CLASSES.find((c) => slugify(c) === sp.get('studentClass'))
-  const subject = sp.get('subject') || ''
-  const slug = sp.get('slug') || ''
-  if (!board || !studentClass || !subject || !slug) throw new ServiceError('Study material not found.', 404)
-  const { docs } = await findDocs(payload, [...PUBLIC_WHERE, { track: { not_equals: 'course' } }, { board: { equals: board } }, { studentClass: { equals: studentClass } }], { limit: 3000, pagination: false })
-  const found = docs.find((d) => subjectSlugOf(d) === subject && slugOf(d) === slug)
-  if (!found) throw new ServiceError('Study material not found.', 404)
-  return noteResponse(payload, await load(payload, found.id))
 }

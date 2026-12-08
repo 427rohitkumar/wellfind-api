@@ -22,6 +22,12 @@ import * as migration_20261205_233000_teacher_papers_online_class_tests from './
 import * as migration_20261205_235500_syllabus_chapters_paper_library from './20261205_235500_syllabus_chapters_paper_library';
 import * as migration_20261206_010000_study_material_content from './20261206_010000_study_material_content';
 import * as migration_20261206_020000_study_article_fields from './20261206_020000_study_article_fields';
+import * as migration_20261207_010000_study_books from './20261207_010000_study_books';
+import * as migration_20261207_020000_study_book_thumbnail from './20261207_020000_study_book_thumbnail';
+import * as migration_20261207_030000_study_courses from './20261207_030000_study_courses';
+import * as migration_20261207_040000_skill_courses_and_enrollments from './20261207_040000_skill_courses_and_enrollments';
+import * as migration_20261207_050000_course_categories_and_payment_links from './20261207_050000_course_categories_and_payment_links';
+import * as migration_20261208_030000_study_material_sections from './20261208_030000_study_material_sections';
 
 export const migrations = [
   {
@@ -143,5 +149,35 @@ export const migrations = [
     up: migration_20261206_020000_study_article_fields.up,
     down: migration_20261206_020000_study_article_fields.down,
     name: '20261206_020000_study_article_fields',
+  },
+  {
+    up: migration_20261207_010000_study_books.up,
+    down: migration_20261207_010000_study_books.down,
+    name: '20261207_010000_study_books',
+  },
+  {
+    up: migration_20261207_020000_study_book_thumbnail.up,
+    down: migration_20261207_020000_study_book_thumbnail.down,
+    name: '20261207_020000_study_book_thumbnail',
+  },
+  {
+    up: migration_20261207_030000_study_courses.up,
+    down: migration_20261207_030000_study_courses.down,
+    name: '20261207_030000_study_courses',
+  },
+  {
+    up: migration_20261207_040000_skill_courses_and_enrollments.up,
+    down: migration_20261207_040000_skill_courses_and_enrollments.down,
+    name: '20261207_040000_skill_courses_and_enrollments',
+  },
+  {
+    up: migration_20261207_050000_course_categories_and_payment_links.up,
+    down: migration_20261207_050000_course_categories_and_payment_links.down,
+    name: '20261207_050000_course_categories_and_payment_links',
+  },
+  {
+    up: migration_20261208_030000_study_material_sections.up,
+    down: migration_20261208_030000_study_material_sections.down,
+    name: '20261208_030000_study_material_sections',
   },
 ];

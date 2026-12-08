@@ -10,11 +10,11 @@ const clean = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').
 type Doc = Record<string, any>
 
 async function find(payload: Payload, where?: Doc): Promise<Doc[]> {
-  const res = await (payload as any).find({ collection: 'syllabus-chapters', ...(where ? { where } : {}), sort: 'id', limit: 5000, depth: 0, overrideAccess: true })
+  const res = await (payload as any).find({ collection: 'syllabus-chapters', ...(where ? { where } : {}), sort: ['position', 'id'], limit: 5000, depth: 0, overrideAccess: true })
   return res.docs
 }
 
-const view = (c: Doc) => ({ id: c.id as number, board: c.board as string, studentClass: c.studentClass as string, subject: c.subject as string, name: c.name as string })
+const view = (c: Doc) => ({ id: c.id as number, board: c.board as string, studentClass: c.studentClass as string, subject: c.subject as string, name: c.name as string, position: (c.position as number) ?? null })
 
 /** Chapters, optionally of one board, class and subject (any spelling of the subject). */
 export async function listChapters(payload: Payload, sp: URLSearchParams) {

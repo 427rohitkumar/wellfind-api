@@ -82,6 +82,7 @@ export const StudyMaterials: CollectionConfig = {
     { name: 'learnPoints', type: 'json', admin: { description: 'List of "what you will learn" lines.' } },
     { name: 'keyPoints', type: 'json', admin: { description: 'List of key point lines shown after the body.' } },
     { name: 'questions', type: 'json', admin: { description: 'Practice questions: { type: mcq | short | long, text, options, answer, hint }.' } },
+    { name: 'sections', type: 'json', admin: { description: 'Slide-by-slide module sections: { id, title, body, hinglishBody, summaryBody }.' } },
     { name: 'body', type: 'textarea', maxLength: 200000, admin: { description: 'Note HTML.' } },
     { name: 'urlSlug', type: 'text', maxLength: 90, index: true, admin: { description: 'Last part of the web address, for example chapter-3-light.' } },
     {
@@ -96,6 +97,7 @@ export const StudyMaterials: CollectionConfig = {
     { name: 'focusKeyword', type: 'text', maxLength: 80 },
     { name: 'shareImage', type: 'text', maxLength: 1000, admin: { description: 'Picture shown when the page is shared.' } },
     { name: 'readingMinutes', type: 'number', min: 1 },
+    { name: 'topicOrder', type: 'number', min: 1, admin: { description: 'Order of the topic inside its chapter.' } },
     { name: 'contentUpdatedAt', type: 'date', admin: { description: 'When the published text last changed.' } },
     { name: 'videos', type: 'json', admin: { description: 'List of { title, videoId } YouTube videos.' } },
     { name: 'attachmentUrl', type: 'text', maxLength: 1000, admin: { description: 'Old pasted links; the editor no longer adds them.' } },

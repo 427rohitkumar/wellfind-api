@@ -16,5 +16,6 @@ export const SyllabusChapters: CollectionConfig = {
     { name: 'studentClass', type: 'text', required: true, index: true, maxLength: 40 },
     { name: 'subject', type: 'text', required: true, maxLength: 60 },
     { name: 'name', type: 'text', required: true, maxLength: 120 },
+    { name: 'position', type: 'number', min: 1, admin: { description: 'Order of the chapter in its book (study material). Empty = by creation.' } },
   ],
 }

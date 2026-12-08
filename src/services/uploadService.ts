@@ -28,6 +28,7 @@ function ensureConfiguredCloudinary() {
 
 export const MAX_AVATAR_BYTES = 5 * 1024 * 1024
 export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
+export const MAX_AUDIO_BYTES = 50 * 1024 * 1024
 
 type Kind = 'jpeg' | 'png' | 'webp' | 'pdf'
 const MIME: Record<Kind, string> = { jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf' }
@@ -138,6 +139,105 @@ export async function uploadStudyImage(payload: Payload, user: AuthUserRecord, f
     overrideAccess: true,
   })
   return { url: created.url as string }
+}
+
+const AUDIO_EXT_RE = /\.(mp3|wav|m4a|aac|ogg|webm)$/i
+
+/**
+ * TTS / narration audio for an English study section, stored on Cloudinary (resource_type: 'video')
+ * or in Payload's media collection in local development when Cloudinary is not configured.
+ */
+export async function uploadStudyAudio(payload: Payload, user: AuthUserRecord, formData: FormData) {
+  const value = formData.get('file')
+  if (!(value instanceof File) || value.size === 0) {
+    throw new ServiceError('Choose an audio file to upload.', 400, [{ field: 'file', message: 'Audio file is required.' }])
+  }
+  if (value.size > MAX_AUDIO_BYTES) {
+    throw new ServiceError('Audio file must be 50 MB or smaller.', 400, [{ field: 'file', message: 'Audio file too large (max 50 MB).' }])
+  }
+  const original = value.name || 'section-audio.mp3'
+  const isAudioMime = Boolean(value.type && value.type.startsWith('audio/'))
+  if (!isAudioMime && !AUDIO_EXT_RE.test(original)) {
+    throw new ServiceError('Upload an MP3, WAV, M4A, AAC, OGG, or WebM audio file.', 400, [{ field: 'file', message: 'Unsupported audio format.' }])
+  }
+
+  const buffer = Buffer.from(await value.arrayBuffer())
+  if (isCloudinaryConfigured()) {
+    ensureCloudinaryConfigured()
+    const result = await new Promise<any>((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream(
+        { folder: `${cloudinaryRootFolder()}/study-materials/audio`, resource_type: 'video' },
+        (err, res) => (err ? reject(new ServiceError(err.message || 'Audio upload failed.', 502)) : resolve(res)),
+      )
+      stream.end(buffer)
+    })
+    return {
+      url: result.secure_url as string,
+      duration: result.duration ? Math.round(result.duration) : null,
+    }
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    throw new ServiceError('Audio upload is not set up on the server (Cloudinary).', 503)
+  }
+  const cleanBase = original.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 80) || 'section-audio.mp3'
+  const created = await (payload as any).create({
+    collection: 'media',
+    data: { alt: cleanBase.replace(/\.[^.]*$/, '').slice(0, 160) || 'Study section audio', kind: 'other', owner: user.id },
+    file: { data: buffer, name: `study-audio-${Date.now()}-${cleanBase}`, mimetype: value.type || 'audio/mpeg', size: buffer.length },
+    overrideAccess: true,
+  })
+  return { url: created.url as string, duration: null }
+}
+
+/**
+ * Deletes an uploaded study audio file from Cloudinary or local Payload media storage.
+ */
+export async function deleteStudyAudio(payload: Payload, rawUrl: string) {
+  const url = String(rawUrl || '').trim()
+  if (!url) throw new ServiceError('Audio URL is required.', 400, [{ field: 'url', message: 'URL is required.' }])
+
+  // 1. Cloudinary URL (resource_type: 'video' for audio)
+  if (/^https?:\/\/res\.cloudinary\.com\//i.test(url)) {
+    const folderPrefix = `${cloudinaryRootFolder()}/study-materials/audio/`
+    const idx = url.indexOf(folderPrefix)
+    if (idx === -1) {
+      throw new ServiceError('Only study material audio files can be deleted here.', 403)
+    }
+    const afterPrefix = url.slice(idx).split('?')[0]
+    const publicId = afterPrefix.replace(/\.[^.\/]+$/, '')
+    if (isCloudinaryConfigured()) {
+      ensureCloudinaryConfigured()
+      await cloudinary.uploader.destroy(publicId, { resource_type: 'video', invalidate: true })
+    }
+    return { deleted: true, storage: 'cloudinary', publicId }
+  }
+
+  // 2. Local Payload media collection (/api/media/file/<filename>)
+  const localMatch = url.match(/\/api\/media\/file\/([^?#]+)/)
+  if (localMatch) {
+    const filename = decodeURIComponent(localMatch[1])
+    if (!filename.startsWith('study-audio-')) {
+      throw new ServiceError('Only study material audio files can be deleted here.', 403)
+    }
+    const found = await (payload as any).find({
+      collection: 'media',
+      where: { filename: { equals: filename } },
+      limit: 1,
+      overrideAccess: true,
+    })
+    const doc = found?.docs?.[0]
+    if (doc?.id) {
+      await (payload as any).delete({
+        collection: 'media',
+        id: doc.id,
+        overrideAccess: true,
+      })
+    }
+    return { deleted: true, storage: 'media', filename }
+  }
+
+  return { deleted: false, storage: 'external' }
 }
 
 export async function uploadDocument(payload: Payload, user: AuthUserRecord, formData: FormData) {

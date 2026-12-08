@@ -14,8 +14,16 @@ export interface RazorpayConfig {
 }
 
 export function getRazorpayConfig(): RazorpayConfig {
-  const keyId = process.env.RAZORPAY_KEY_ID?.trim() || null
-  const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim() || null
+  const modeEnv = process.env.RAZORPAY_MODE?.trim().toLowerCase()
+  const useTest = modeEnv === 'test' || (modeEnv !== 'live' && process.env.NODE_ENV !== 'production' && Boolean(process.env.RAZORPAY_TEST_KEY_ID?.trim()))
+  const keyId =
+    (useTest ? process.env.RAZORPAY_TEST_KEY_ID?.trim() : process.env.RAZORPAY_LIVE_KEY_ID?.trim()) ||
+    process.env.RAZORPAY_KEY_ID?.trim() ||
+    null
+  const keySecret =
+    (useTest ? process.env.RAZORPAY_TEST_KEY_SECRET?.trim() : process.env.RAZORPAY_LIVE_KEY_SECRET?.trim()) ||
+    process.env.RAZORPAY_KEY_SECRET?.trim() ||
+    null
   const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET?.trim() || null
   const placeholder = (v: string | null) => !v || /^(YOUR_|xxx)/i.test(v)
   const configured = !placeholder(keyId) && !placeholder(keySecret)

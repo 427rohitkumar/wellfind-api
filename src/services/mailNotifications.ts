@@ -205,4 +205,115 @@ export async function notifyAccountStatusChange(
   })
 }
 
+export async function notifyCourseEnrollmentConfirmed(
+  payload: Payload,
+  enrollmentId: number | string,
+): Promise<void> {
+  try {
+    const e = await (payload as any).findByID({
+      collection: 'course-enrollments',
+      id: enrollmentId,
+      depth: 1,
+      overrideAccess: true,
+    })
+    if (!e?.studentEmail) return
+
+    const course = typeof e.course === 'object' && e.course !== null ? e.course : null
+    const studyCourseName = course?.studyCourseName ? String(course.studyCourseName).trim() : ''
+
+    let syllabusRows: string[][] = []
+    if (studyCourseName) {
+      const matRes = await (payload as any).find({
+        collection: 'study-materials',
+        where: {
+          and: [
+            { track: { equals: 'course' } },
+            { courseName: { equals: studyCourseName } },
+            { status: { equals: 'published' } },
+          ],
+        },
+        limit: 200,
+        sort: 'chapterNumber',
+        depth: 0,
+        overrideAccess: true,
+      })
+      syllabusRows = (matRes.docs || []).map((m: any, idx: number) => [
+        String(m.chapterNumber || idx + 1),
+        String(m.title || m.chapterTitle || `Module ${idx + 1}`),
+        m.readingMinutes ? `${m.readingMinutes} min` : '—',
+      ])
+    }
+
+    const tools = Array.isArray(course?.toolsCovered) ? course.toolsCovered.join(', ') : ''
+    const highlights = Array.isArray(course?.highlights) ? course.highlights : []
+
+    await sendTemplatedEmail({
+      payload,
+      template: 'course_enrollment_confirmed',
+      to: String(e.studentEmail),
+      toName: String(e.studentName || ''),
+      data: {
+        studentName: e.studentName,
+        courseTitle: course?.title || 'Skill Course',
+        mainCategory: course?.mainCategory || 'IT',
+        courseCategory: course?.category || 'Skill Course',
+        courseSubtitle: course?.subtitle || '',
+        planName: e.planName || course?.planName || 'Standard Plan',
+        durationLabel: e.durationLabel || course?.durationLabel || 'Access',
+        amountPaid: Number(e.amountPaid || 0),
+        paymentId: e.razorpayPaymentId || (e.paymentGateway === 'manual' ? 'Direct / Admin Verified' : ''),
+        purchasedAt: e.purchasedAt || new Date().toISOString(),
+        expiresAt: e.expiresAt || null,
+        toolsText: tools,
+        hardwareReq: course?.hardwareReq || '',
+        certificateIncluded: Boolean(course?.certificateIncluded ?? true),
+        highlights,
+        syllabusRows,
+      },
+      relatedType: 'course-enrollment',
+      relatedId: e.id,
+      dedupeKey: `course_enrolled:${e.id}:${e.razorpayPaymentId || 'paid'}`,
+    })
+  } catch (err) {
+    console.error('[mail] course enrollment confirmation failed:', err)
+  }
+}
+
+export async function notifyStudentPortalCredentials(
+  payload: Payload,
+  params: {
+    enrollmentId: number | string
+    studentName: string
+    email: string
+    tempPassword: string
+    courseTitle: string
+    portalUrl: string
+    loginUrl: string
+  },
+): Promise<boolean> {
+  try {
+    await sendTemplatedEmail({
+      payload,
+      template: 'student_portal_credentials',
+      to: params.email,
+      toName: params.studentName,
+      data: {
+        studentName: params.studentName,
+        email: params.email,
+        tempPassword: params.tempPassword,
+        courseTitle: params.courseTitle,
+        portalUrl: params.portalUrl,
+        loginUrl: params.loginUrl,
+      },
+      relatedType: 'course-enrollment',
+      relatedId: params.enrollmentId,
+      dedupeKey: `student_creds:${params.enrollmentId}:${Date.now()}`,
+    })
+    return true
+  } catch (err) {
+    console.error('[mail] student portal credentials failed:', err)
+    return false
+  }
+}
+
 export { STATUS_COPY }

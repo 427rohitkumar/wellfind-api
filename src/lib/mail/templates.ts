@@ -432,6 +432,102 @@ export const templates: Record<string, MailTemplate<any>> = {
       ],
     }),
   },
+
+  course_enrollment_confirmed: {
+    key: 'course_enrollment_confirmed',
+    label: 'Skill course enrollment confirmed',
+    audience: 'any',
+    build: (d, cfg) => {
+      const blocks: Block[] = [
+        heading('Congratulations! Course Enrollment Confirmed'),
+        greet(d.studentName),
+        p(
+          `Congratulations! Your enrollment in "${d.courseTitle}" has been processed through ${cfg.brandName} Admin and your payment has been received successfully.`,
+        ),
+        details([
+          ['Course', d.courseTitle],
+          ['Category', [d.mainCategory, d.courseCategory].filter(Boolean).join(' · ')],
+          ['Enrolled By', 'Wellfind Academic Admin'],
+          ['Plan & Duration', `${d.planName || 'Standard Plan'} (${d.durationLabel || 'Access'})`],
+          ['Amount Paid', inr(d.amountPaid)],
+          ['Payment Status', 'Paid & Active'],
+          ['Payment Reference', d.paymentId || 'Verified'],
+          ['Purchased On', fmtDate(d.purchasedAt)],
+          ['Valid Until', d.expiresAt ? fmtDate(d.expiresAt) : 'Lifetime Access'],
+        ]),
+      ]
+
+      if (d.courseSubtitle) {
+        blocks.push(p(`Course Overview: ${d.courseSubtitle}`))
+      }
+
+      blocks.push(
+        details([
+          ['Tools & Skills', d.toolsText || 'Covered in course modules'],
+          ['Requirements (What You Need)', d.hardwareReq || 'Laptop / Desktop with internet connection'],
+          ['Certificate', d.certificateIncluded ? 'Included upon completion' : 'Not included'],
+        ]),
+      )
+
+      if (Array.isArray(d.highlights) && d.highlights.length > 0) {
+        blocks.push(
+          table(
+            ['What You Will Learn (Included in Course)'],
+            d.highlights.map((item: string) => [String(item)]),
+          ),
+        )
+      }
+
+      if (Array.isArray(d.syllabusRows) && d.syllabusRows.length > 0) {
+        blocks.push(table(['#', 'Course Syllabus / Modules', 'Est. Time'], d.syllabusRows))
+      } else {
+        blocks.push(note('Course syllabus & lessons are managed by our Content Team and will be available in your Student Portal.'))
+      }
+
+      blocks.push(
+        note(
+          'Next Steps: Our Admin team will inform you shortly with further onboarding details, class/mentor guidance, and next steps.',
+        ),
+      )
+
+      return {
+        subject: `Congratulations! Enrolled in ${d.courseTitle} — ${cfg.brandName}`,
+        preheader: `Payment of ${inr(d.amountPaid)} received for ${d.courseTitle}. Full course details & syllabus inside.`,
+        blocks,
+      }
+    },
+  },
+
+  student_portal_credentials: {
+    key: 'student_portal_credentials',
+    label: 'Student portal login credentials',
+    audience: 'any',
+    sensitiveKeys: ['tempPassword'],
+    build: (d, cfg) => ({
+      subject: `Your ${cfg.brandName} Student Portal Login Credentials`,
+      preheader: `Login credentials for Wellfind Academic Student Portal (${d.courseTitle}).`,
+      blocks: [
+        heading('Welcome to Wellfind Academic Student Portal'),
+        greet(d.studentName),
+        p(
+          `Your payment for "${d.courseTitle}" is confirmed and your ${cfg.brandName} Student Portal account is now ready. Use the credentials below to log in and start learning:`,
+        ),
+        details([
+          ['Student Portal', d.portalUrl],
+          ['Course', d.courseTitle],
+          ['Login Email (ID)', d.email],
+          ['Temporary Password', d.tempPassword],
+        ]),
+        warningBox('Important: Reset Your Temporary Password', [
+          'This is a temporary password. Please reset your password using "Forgot Password?" (Email OTP verification) on the Student Portal login page before or right after signing in.',
+        ]),
+        button('Open Student Portal & Login', d.loginUrl),
+        note(
+          'How to change your password: Click "Forgot Password?" on the login screen -> Enter your email -> Verify the 4-digit OTP sent to your email -> Set your new password.',
+        ),
+      ],
+    }),
+  },
 }
 
 export type TemplateKey = keyof typeof templates

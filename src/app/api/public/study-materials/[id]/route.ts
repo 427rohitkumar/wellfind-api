@@ -1,5 +1,5 @@
 import { publicStudyHandler } from '@/lib/publicStudyRoute'
-import { publicNote } from '@/services/studyMaterialService'
+import { publicNote } from '@/services/studyBookService'
 
 export const dynamic = 'force-dynamic'
 

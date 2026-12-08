@@ -25,6 +25,10 @@ import { StudentTestReportShares } from './collections/StudentTestReportShares'
 import { EnquiryTests } from './collections/EnquiryTests'
 import { QuestionPapers } from './collections/QuestionPapers'
 import { SyllabusChapters } from './collections/SyllabusChapters'
+import { StudyBooks } from './collections/StudyBooks'
+import { StudyCourses } from './collections/StudyCourses'
+import { SkillCourses } from './collections/SkillCourses'
+import { CourseEnrollments } from './collections/CourseEnrollments'
 import { StudyMaterials } from './collections/StudyMaterials'
 import { TeachingSessions } from './collections/TeachingSessions'
 import { TeacherFeedbacks } from './collections/TeacherFeedbacks'
@@ -121,6 +125,10 @@ export default buildConfig({
     EnquiryTests,
     QuestionPapers,
     SyllabusChapters,
+    StudyBooks,
+    StudyCourses,
+    SkillCourses,
+    CourseEnrollments,
     StudyMaterials,
     TeachingSessions,
     TeacherFeedbacks,
