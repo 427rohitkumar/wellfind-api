@@ -643,7 +643,15 @@ export async function listPublishedCourseCatalog(payload: Payload) {
 export async function createCoursePaymentLink(
   payload: Payload,
   courseId: number | string,
-  input: { studentEmail: string; studentName: string; studentPhone: string; studentCity?: string; notes?: string },
+  input: {
+    studentEmail: string
+    studentName: string
+    studentPhone: string
+    studentCity?: string
+    notes?: string
+    amountPaid?: number
+    discountPercent?: number
+  },
 ) {
   const course = await api(payload).findByID({ collection: 'skill-courses', id: courseId, depth: 0, overrideAccess: true }).catch(() => null)
   if (!course || course.status !== 'published') throw new ServiceError('Selected course is not available.', 404)
@@ -665,7 +673,18 @@ export async function createCoursePaymentLink(
 
   const days = Number(course.validityDays ?? 180)
   const durationLabel = course.durationLabel || (days > 0 ? `${days} Days Access` : 'Lifetime Access')
-  const amountPaid = Math.max(0, Number(course.salePrice ?? 0))
+  const basePrice = Math.max(0, Number(course.salePrice ?? 0))
+  let amountPaid = basePrice
+  if (input.amountPaid !== undefined && input.amountPaid !== null && Number.isFinite(Number(input.amountPaid))) {
+    amountPaid = Math.max(0, Math.round(Number(input.amountPaid)))
+  } else if (
+    input.discountPercent !== undefined &&
+    input.discountPercent !== null &&
+    Number.isFinite(Number(input.discountPercent))
+  ) {
+    const pct = Math.min(100, Math.max(0, Number(input.discountPercent)))
+    amountPaid = Math.max(0, Math.round(basePrice * (1 - pct / 100)))
+  }
   const token = randomBytes(16).toString('hex')
   const now = new Date()
 
