@@ -5,6 +5,7 @@ import {
   deleteStudyAudio,
   deleteStudyPlayer,
   listOwnDocuments,
+  signStudyPlayerUpload,
   uploadAvatar,
   uploadDocument,
   uploadCourseThumbnail,
@@ -70,12 +71,18 @@ export async function POST(request: Request): Promise<Response> {
   }
 }
 
-/** GET /api/uploads: the caller's documents (super admins may add ?userId= to see someone else's). */
+/** GET /api/uploads: the caller's documents, or ?action=sign&purpose=study-player for direct Cloudinary upload signature. */
 export async function GET(request: Request): Promise<Response> {
   try {
     const auth = await requireActiveUser(request)
     if (!auth.ok) return auth.response
-    const userId = Number(new URL(request.url).searchParams.get('userId'))
+    const params = new URL(request.url).searchParams
+    if (params.get('action') === 'sign' && params.get('purpose') === 'study-player') {
+      const actor = await resolveStudyActor(request)
+      if (!actor.ok) return actor.response
+      return apiSuccess(signStudyPlayerUpload(params.get('filename') || undefined), 'Upload signature generated.')
+    }
+    const userId = Number(params.get('userId'))
     return apiSuccess(await listOwnDocuments(auth.payload, auth.user, Number.isInteger(userId) && userId > 0 ? userId : undefined), 'Files fetched successfully.')
   } catch (err: unknown) {
     return handleRouteError(err, 'Failed to fetch files.')
