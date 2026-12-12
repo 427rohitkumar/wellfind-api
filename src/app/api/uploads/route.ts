@@ -80,7 +80,11 @@ export async function GET(request: Request): Promise<Response> {
     if (params.get('action') === 'sign' && params.get('purpose') === 'study-player') {
       const actor = await resolveStudyActor(request)
       if (!actor.ok) return actor.response
-      return apiSuccess(signStudyPlayerUpload(params.get('filename') || undefined), 'Upload signature generated.')
+      const chunks = Number(params.get('chunks') || 1)
+      return apiSuccess(
+        signStudyPlayerUpload(params.get('filename') || undefined, chunks),
+        'Upload signature generated.',
+      )
     }
     const userId = Number(params.get('userId'))
     return apiSuccess(await listOwnDocuments(auth.payload, auth.user, Number.isInteger(userId) && userId > 0 ? userId : undefined), 'Files fetched successfully.')

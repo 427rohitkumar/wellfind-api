@@ -246,7 +246,7 @@ export async function deleteStudyAudio(payload: Payload, rawUrl: string) {
  * Generates a signed direct-to-Cloudinary upload payload for large `.player.js` bundles
  * so the browser uploads directly to Cloudinary without hitting Next.js/proxy body limits.
  */
-export function signStudyPlayerUpload(rawFilename?: string) {
+export function signStudyPlayerUpload(rawFilename?: string, chunkCountRaw?: number) {
   const original = String(rawFilename || 'module-player.player.js').trim() || 'module-player.player.js'
   if (!PLAYER_EXT_RE.test(original)) {
     throw new ServiceError('Upload a valid .player.js or .js interactive video file.', 400, [
@@ -257,20 +257,51 @@ export function signStudyPlayerUpload(rawFilename?: string) {
     return { configured: false as const }
   }
   ensureCloudinaryConfigured()
-  const cleanBase = original.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 100) || 'module-player.player.js'
+  const chunkCount = Math.min(25, Math.max(1, Number.isFinite(chunkCountRaw) ? Math.floor(chunkCountRaw as number) : 1))
+  const cleanBase = original.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 80) || 'module-player.player.js'
   const folder = `${cloudinaryRootFolder()}/study-materials/players`
-  const publicId = `${Date.now()}-${cleanBase}`
-  const timestamp = Math.round(Date.now() / 1000)
-  const paramsToSign = { folder, public_id: publicId, timestamp }
-  const signature = cloudinary.utils.api_sign_request(paramsToSign, process.env.CLOUDINARY_API_SECRET as string)
+  const stamp = Date.now()
+  const timestamp = Math.round(stamp / 1000)
+  const apiSecret = process.env.CLOUDINARY_API_SECRET as string
+  const uploadUrl = `https://api.cloudinary.com/v1_1/${process.env.CLOUDINARY_CLOUD_NAME}/raw/upload`
+  const apiKey = process.env.CLOUDINARY_API_KEY as string
+
+  if (chunkCount <= 1) {
+    const publicId = `${stamp}-${cleanBase}`
+    const signature = cloudinary.utils.api_sign_request({ folder, public_id: publicId, timestamp }, apiSecret)
+    return {
+      configured: true as const,
+      uploadUrl,
+      apiKey,
+      timestamp,
+      folder,
+      publicId,
+      signature,
+      parts: [{ publicId, signature }],
+    }
+  }
+
+  const parts = Array.from({ length: chunkCount }, (_, i) => {
+    const publicId = `${stamp}-${cleanBase}.part${i}.txt`
+    const signature = cloudinary.utils.api_sign_request({ folder, public_id: publicId, timestamp }, apiSecret)
+    return { publicId, signature }
+  })
+  const manifestPublicId = `${stamp}-${cleanBase}.manifest.json`
+  const manifestSignature = cloudinary.utils.api_sign_request(
+    { folder, public_id: manifestPublicId, timestamp },
+    apiSecret,
+  )
+
   return {
     configured: true as const,
-    uploadUrl: `https://api.cloudinary.com/v1_1/${process.env.CLOUDINARY_CLOUD_NAME}/raw/upload`,
-    apiKey: process.env.CLOUDINARY_API_KEY as string,
+    uploadUrl,
+    apiKey,
     timestamp,
-    signature,
     folder,
-    publicId,
+    publicId: manifestPublicId,
+    signature: manifestSignature,
+    manifest: { publicId: manifestPublicId, signature: manifestSignature },
+    parts,
   }
 }
 
