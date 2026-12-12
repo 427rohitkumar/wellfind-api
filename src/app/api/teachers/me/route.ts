@@ -1,4 +1,5 @@
-import { apiError, apiSuccess, handleRouteError, requireActiveUser } from '@/lib/api'
+import { apiError, apiSuccess, handleRouteError } from '@/lib/api'
+import { requireTeacher } from '@/lib/teacherPortalAuth'
 import { findTeacherProfileForUser } from '@/services/teacherAllocationService'
 
 /**
@@ -8,11 +9,8 @@ import { findTeacherProfileForUser } from '@/services/teacherAllocationService'
  */
 export async function GET(request: Request): Promise<Response> {
   try {
-    const auth = await requireActiveUser(request)
+    const auth = await requireTeacher(request)
     if (!auth.ok) return auth.response
-    if (auth.user.role !== 'teacher') {
-      return apiError('Teacher access required.', 403)
-    }
     const p = await findTeacherProfileForUser(auth.payload, auth.user.id)
     if (!p) {
       const enqRes = await (auth.payload as any).find({

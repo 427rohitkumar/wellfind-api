@@ -1,6 +1,7 @@
 import { isStaffUser } from '@/lib/permissions'
 import { commitTransaction, initTransaction, killTransaction, type Payload } from 'payload'
 import { isUniqueConstraintError, type AuthUserRecord } from '@/lib/api'
+import { userHasRole } from '@/lib/auth'
 import {
   allocationStatuses,
   buildActiveKey,
@@ -417,7 +418,7 @@ async function loadAllocationForUser(
   ])
   if (!doc) throw notFound
   if (isStaffUser(user)) return { doc, isAdmin: true }
-  if (user.role !== 'teacher') throw notFound
+  if (!userHasRole(user, 'teacher')) throw notFound
   const profile = await findTeacherProfileForUser(payload, user.id)
   // Other teachers' allocations are reported as not found to avoid leaking existence.
   if (!profile || extractRelationId(doc.teacher) !== profile.id) throw notFound

@@ -1,5 +1,6 @@
 import type { Payload } from 'payload'
 import type { AuthUserRecord } from '@/lib/api'
+import { userHasRole } from '@/lib/auth'
 import { extractRelationId } from '@/lib/studentValidation'
 import { ServiceError } from '@/services/studentService'
 import { gatewayInfo, listOwnPayments } from '@/services/paymentQueries'
@@ -22,7 +23,7 @@ export async function findOwnApplication(
   payload: Payload,
   user: AuthUserRecord,
 ): Promise<Record<string, any>> {
-  if (user.role !== 'teacher') {
+  if (!userHasRole(user, 'teacher')) {
     throw new ServiceError('This area is for teacher accounts only.', 403)
   }
 
