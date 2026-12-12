@@ -31,16 +31,18 @@ export async function GET(request: Request): Promise<Response> {
     const status = url.searchParams.get('status')
     const search = url.searchParams.get('search')
 
-    const where: any = {}
+    const andConditions: any[] = []
     if (role && role !== 'all') {
-      where.or = [{ role: { equals: role } }, { roles: { contains: role } }]
+      andConditions.push({ or: [{ role: { equals: role } }, { roles: { contains: role } }] })
     }
     if (status && status !== 'all') {
-      where.status = { equals: status }
+      andConditions.push({ status: { equals: status } })
     }
     if (search && search.trim()) {
-      where.email = { contains: search.trim() }
+      const q = search.trim()
+      andConditions.push({ or: [{ email: { contains: q } }, { fullName: { contains: q } }] })
     }
+    const where: any = andConditions.length > 0 ? { and: andConditions } : {}
 
     const usersResult = await payload.find({
       collection: 'users',

@@ -944,6 +944,34 @@ export interface CourseEnrollment {
   purchasedAt?: string | null;
   expiresAt?: string | null;
   status?: ('active' | 'expired' | 'cancelled') | null;
+  completedLessonIds?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  questionSubmissions?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  completionPercent?: number | null;
+  completedLessonsCount?: number | null;
+  totalLessonsCount?: number | null;
+  completedQuestionsCount?: number | null;
+  totalQuestionsCount?: number | null;
+  quizCorrectCount?: number | null;
+  quizAttemptedCount?: number | null;
+  lastLessonId?: string | null;
+  lastActivityAt?: string | null;
+  completedAt?: string | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -1285,6 +1313,26 @@ export interface TeacherProfile {
    * Bank and UPI payout accounts configured by the teacher for salary/stipend disbursements.
    */
   payoutSettings?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  teacherCategory?: ('normal' | 'skill_based') | null;
+  skillTrack?: ('IT' | 'Non-IT' | 'Both') | null;
+  skills?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  assignedSkillCourseIds?:
     | {
         [k: string]: unknown;
       }
@@ -2909,6 +2957,18 @@ export interface CourseEnrollmentsSelect<T extends boolean = true> {
   purchasedAt?: T;
   expiresAt?: T;
   status?: T;
+  completedLessonIds?: T;
+  questionSubmissions?: T;
+  completionPercent?: T;
+  completedLessonsCount?: T;
+  totalLessonsCount?: T;
+  completedQuestionsCount?: T;
+  totalQuestionsCount?: T;
+  quizCorrectCount?: T;
+  quizAttemptedCount?: T;
+  lastLessonId?: T;
+  lastActivityAt?: T;
+  completedAt?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -3428,6 +3488,10 @@ export interface TeacherProfilesSelect<T extends boolean = true> {
         status?: T;
       };
   payoutSettings?: T;
+  teacherCategory?: T;
+  skillTrack?: T;
+  skills?: T;
+  assignedSkillCourseIds?: T;
   updatedAt?: T;
   createdAt?: T;
 }

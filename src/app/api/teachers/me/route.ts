@@ -88,6 +88,10 @@ export async function GET(request: Request): Promise<Response> {
         approvalStatus: p.approvalStatus ?? null,
         status: p.status ?? null,
         approvedAt: p.approvedAt ?? null,
+        teacherCategory: p.teacherCategory ?? 'normal',
+        skillTrack: p.skillTrack ?? null,
+        skills: Array.isArray(p.skills) ? p.skills : [],
+        assignedSkillCourseIds: Array.isArray(p.assignedSkillCourseIds) ? p.assignedSkillCourseIds : [],
         registrationFee: {
           status: fee.status ?? 'pending',
           amount: fee.amount ?? null,

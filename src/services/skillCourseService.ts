@@ -148,6 +148,21 @@ function serializeEnrollment(e: Doc) {
     status: effectiveStatus,
     isExpired,
     daysRemaining,
+    completedLessonIds: Array.isArray(e.completedLessonIds) ? e.completedLessonIds.map(String) : [],
+    questionSubmissions:
+      e.questionSubmissions && typeof e.questionSubmissions === 'object' && !Array.isArray(e.questionSubmissions)
+        ? e.questionSubmissions
+        : {},
+    completionPercent: Number(e.completionPercent || 0),
+    completedLessonsCount: Number(e.completedLessonsCount || 0),
+    totalLessonsCount: Number(e.totalLessonsCount || 0),
+    completedQuestionsCount: Number(e.completedQuestionsCount || 0),
+    totalQuestionsCount: Number(e.totalQuestionsCount || 0),
+    quizCorrectCount: Number(e.quizCorrectCount || 0),
+    quizAttemptedCount: Number(e.quizAttemptedCount || 0),
+    lastLessonId: e.lastLessonId ? String(e.lastLessonId) : null,
+    lastActivityAt: e.lastActivityAt || null,
+    completedAt: e.completedAt || null,
   }
 }
 
@@ -243,6 +258,13 @@ export async function getCourseSalesAnalytics(payload: Payload) {
   const totalRevenue = paidEnrollments.reduce((sum, e) => sum + Number(e.amountPaid || 0), 0)
   const activeStudents = courseBreakdown.reduce((sum, c) => sum + (c.analytics?.activeStudents || 0), 0)
   const expiredStudents = courseBreakdown.reduce((sum, c) => sum + (c.analytics?.expiredStudents || 0), 0)
+  const averageCompletionRate =
+    paidEnrollments.length > 0
+      ? Math.round(
+          paidEnrollments.reduce((sum, e) => sum + Number(e.completionPercent || 0), 0) /
+            paidEnrollments.length,
+        )
+      : 0
 
   return {
     summary: {
@@ -253,6 +275,7 @@ export async function getCourseSalesAnalytics(payload: Payload) {
       expiredStudents,
       pendingPayments,
       totalRevenue,
+      averageCompletionRate,
     },
     courseBreakdown,
     recentEnrollments: allEnrollments.map(serializeEnrollment),
@@ -974,9 +997,14 @@ export async function listStudentCourses(payload: Payload, user: { id: number; e
     const c = typeof e.course === 'object' && e.course !== null ? serializeCourse(e.course) : null
     const cId = c ? String(c.id) : String(meta.courseId || '')
     const names = studyNamesBySkillCourseId.get(cId)
+    const hw = String(c?.hardwareReq || '')
+    const keepContentAfterExpiry =
+      meta.status !== 'cancelled' &&
+      (/Access:\s*Keep Content After Expiry/i.test(hw) ||
+        (/Mode:\s*(?:Hybrid|Online \(Recorded \+ Live)/i.test(hw) && !/Access:\s*Lock After Expiry/i.test(hw)))
     const lessons: any[] = []
     const seenIds = new Set<string>()
-    if (!meta.isExpired && names) {
+    if ((!meta.isExpired || keepContentAfterExpiry) && names) {
       for (const n of names) {
         for (const lesson of lessonsByCourse.get(n) || []) {
           const lid = String(lesson.id)
@@ -988,8 +1016,13 @@ export async function listStudentCourses(payload: Payload, user: { id: number; e
       }
     }
 
+    const stats = computeEnrollmentProgressStats(lessons, meta.completedLessonIds, meta.questionSubmissions)
+
     return {
       ...meta,
+      ...stats,
+      keepContentAfterExpiry,
+      classesEnded: meta.isExpired && keepContentAfterExpiry,
       course: c,
       lessons,
       totalLessons: lessons.length,
@@ -1321,4 +1354,359 @@ export async function getPublicSkillCourseDetail(payload: Payload, slugOrId: str
   }
 
   return { course, studyCourse, syllabus }
+}
+
+type QuestionSubmissionRecord = {
+  type: 'mcq' | 'short' | 'long'
+  mcqMode?: 'static' | 'dynamic'
+  status: 'completed'
+  selectedOption?: string
+  isCorrect?: boolean
+  answerText?: string
+  wordCount?: number
+  minWords?: number
+  submittedAt: string
+}
+
+type QuestionSubmissionsMap = Record<string, Record<string, QuestionSubmissionRecord>>
+
+function stripHtmlTags(raw: unknown): string {
+  return String(raw || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function countWords(raw: unknown): number {
+  const cleaned = String(raw || '').trim()
+  if (!cleaned) return 0
+  return cleaned.split(/\s+/).filter(Boolean).length
+}
+
+function isMcqOptionCorrect(question: Doc, selectedOption: string): boolean {
+  const chosen = stripHtmlTags(selectedOption).toLowerCase()
+  if (!chosen) return false
+
+  const options: string[] = Array.isArray(question?.options)
+    ? question.options.map((o: unknown) => stripHtmlTags(o))
+    : []
+  const answerRaw = stripHtmlTags(question?.correctOption || question?.answer || '').toLowerCase()
+  if (!answerRaw) return false
+
+  if (chosen === answerRaw) return true
+
+  const chosenIdx = options.findIndex((opt) => opt.toLowerCase() === chosen)
+  if (chosenIdx >= 0) {
+    const letters = ['a', 'b', 'c', 'd', 'e', 'f']
+    const letter = letters[chosenIdx]
+    const numStr = String(chosenIdx + 1)
+    if (
+      answerRaw === letter ||
+      answerRaw === `option ${letter}` ||
+      answerRaw === `${letter})` ||
+      answerRaw === `${letter}.` ||
+      answerRaw === numStr ||
+      answerRaw === `option ${numStr}`
+    ) {
+      return true
+    }
+    if (answerRaw.startsWith(`${letter})`) || answerRaw.startsWith(`${letter}.`)) {
+      return true
+    }
+  }
+
+  return false
+}
+
+function computeEnrollmentProgressStats(
+  lessons: any[],
+  completedLessonIdsInput: string[] = [],
+  submissionsInput: QuestionSubmissionsMap = {},
+) {
+  const completedSet = new Set(completedLessonIdsInput.map(String))
+  const submissions: QuestionSubmissionsMap =
+    submissionsInput && typeof submissionsInput === 'object' && !Array.isArray(submissionsInput)
+      ? { ...submissionsInput }
+      : {}
+
+  let totalFraction = 0
+  let totalQuestionsCount = 0
+  let completedQuestionsCount = 0
+  let quizAttemptedCount = 0
+  let quizCorrectCount = 0
+
+  for (const lesson of lessons) {
+    const lKey = String(lesson.id)
+    const qs: any[] = Array.isArray(lesson.practiceQuestions)
+      ? lesson.practiceQuestions
+      : Array.isArray(lesson.questions)
+        ? lesson.questions
+        : []
+    const lessonSubs = submissions[lKey] || {}
+
+    if (qs.length > 0) {
+      totalQuestionsCount += qs.length
+      let doneInLesson = 0
+
+      qs.forEach((pq, idx) => {
+        const qKey = pq?.id ? String(pq.id) : `q_${idx}`
+        const sub = lessonSubs[qKey]
+        if (sub?.status === 'completed') {
+          doneInLesson += 1
+          completedQuestionsCount += 1
+          if (sub.type === 'mcq' && typeof sub.isCorrect === 'boolean') {
+            quizAttemptedCount += 1
+            if (sub.isCorrect) quizCorrectCount += 1
+          }
+        }
+      })
+
+      if (doneInLesson === qs.length) {
+        completedSet.add(lKey)
+      }
+      totalFraction += doneInLesson / qs.length
+    } else {
+      totalFraction += completedSet.has(lKey) ? 1 : 0
+    }
+  }
+
+  const totalLessonsCount = lessons.length
+  const completedLessonsCount = lessons.filter((l) => completedSet.has(String(l.id))).length
+  const completionPercent =
+    totalLessonsCount > 0 ? Math.min(100, Math.round((totalFraction / totalLessonsCount) * 100)) : 0
+
+  return {
+    completedLessonIds: Array.from(completedSet),
+    questionSubmissions: submissions,
+    completionPercent,
+    completedLessonsCount,
+    totalLessonsCount,
+    completedQuestionsCount,
+    totalQuestionsCount,
+    quizCorrectCount,
+    quizAttemptedCount,
+  }
+}
+
+export interface StudentProgressInput {
+  action: 'submit_question' | 'toggle_lesson' | 'set_last_lesson' | 'sync_legacy'
+  lessonId?: string | number
+  questionKey?: string
+  selectedOption?: string
+  answerText?: string
+  markDone?: boolean
+  completedLessonIds?: Array<string | number>
+  practiceProgress?: Record<string, string[]>
+}
+
+export async function updateStudentCourseProgress(
+  payload: Payload,
+  user: { id: number; email?: string; name?: string },
+  courseIdOrEnrollmentId: string | number,
+  input: StudentProgressInput,
+) {
+  const email = (user.email || '').trim().toLowerCase()
+  const orFilter: any[] = [{ student: { equals: user.id } }]
+  if (email) orFilter.push({ studentEmail: { equals: email } })
+
+  const enrollmentsRes = await api(payload).find({
+    collection: 'course-enrollments',
+    where: { and: [{ paymentStatus: { equals: 'paid' } }, { or: orFilter }] },
+    limit: 200,
+    depth: 1,
+    overrideAccess: true,
+  })
+
+  const targetKey = String(courseIdOrEnrollmentId)
+  const enrollment = (enrollmentsRes.docs as Doc[]).find((e) => {
+    const cid = typeof e.course === 'object' && e.course !== null ? String(e.course.id) : String(e.course || '')
+    return cid === targetKey || String(e.id) === targetKey
+  })
+
+  if (!enrollment) {
+    throw new ServiceError('Enrolled course not found for this student.', 404)
+  }
+
+  const courseObj = typeof enrollment.course === 'object' && enrollment.course !== null ? enrollment.course : null
+  const skillCourseId = courseObj ? String(courseObj.id) : String(enrollment.course || '')
+
+  const studyCoursesRes = await api(payload).find({
+    collection: 'study-courses',
+    limit: 500,
+    pagination: false,
+    depth: 0,
+    overrideAccess: true,
+  })
+
+  const studyNames = new Set<string>()
+  if (courseObj?.studyCourseName) studyNames.add(norm(String(courseObj.studyCourseName)))
+  for (const sc of studyCoursesRes.docs as Doc[]) {
+    if (Array.isArray(sc.linkedSkillCourseIds) && sc.linkedSkillCourseIds.map(String).includes(skillCourseId)) {
+      if (sc.courseName) studyNames.add(norm(String(sc.courseName)))
+    }
+  }
+
+  const lessons: Doc[] = []
+  if (studyNames.size > 0) {
+    const { docs: materialDocs } = await findDocs(
+      payload,
+      [{ track: { equals: 'course' } }, { status: { equals: 'published' } }],
+      { limit: 2000, pagination: false, select: undefined },
+    )
+    const matched = (materialDocs as Doc[]).filter((m) => m.courseName && studyNames.has(norm(String(m.courseName))))
+    matched.sort(byChapter)
+    lessons.push(...matched)
+  }
+
+  const completedSet = new Set<string>(
+    Array.isArray(enrollment.completedLessonIds) ? enrollment.completedLessonIds.map(String) : [],
+  )
+  const submissions: QuestionSubmissionsMap =
+    enrollment.questionSubmissions &&
+    typeof enrollment.questionSubmissions === 'object' &&
+    !Array.isArray(enrollment.questionSubmissions)
+      ? JSON.parse(JSON.stringify(enrollment.questionSubmissions))
+      : {}
+
+  let lastLessonId = enrollment.lastLessonId ? String(enrollment.lastLessonId) : null
+  const nowIso = new Date().toISOString()
+
+  if (input.action === 'set_last_lesson' && input.lessonId !== undefined) {
+    lastLessonId = String(input.lessonId)
+  } else if (input.action === 'toggle_lesson' && input.lessonId !== undefined) {
+    const lKey = String(input.lessonId)
+    lastLessonId = lKey
+    if (completedSet.has(lKey)) {
+      completedSet.delete(lKey)
+    } else {
+      completedSet.add(lKey)
+    }
+  } else if (input.action === 'sync_legacy') {
+    if (Array.isArray(input.completedLessonIds)) {
+      for (const lid of input.completedLessonIds) completedSet.add(String(lid))
+    }
+    if (input.practiceProgress && typeof input.practiceProgress === 'object') {
+      for (const [lid, qKeys] of Object.entries(input.practiceProgress)) {
+        if (!Array.isArray(qKeys)) continue
+        const lessonDoc = lessons.find((l) => String(l.id) === String(lid))
+        const qs: any[] = Array.isArray(lessonDoc?.questions) ? lessonDoc.questions : []
+        if (!submissions[lid]) submissions[lid] = {}
+        for (const qk of qKeys) {
+          if (submissions[lid][qk]) continue
+          const idxFromKey = qk.startsWith('q_') ? Number(qk.slice(2)) : -1
+          const qObj =
+            qs.find((pq, idx) => (pq?.id ? String(pq.id) : `q_${idx}`) === qk) ??
+            (idxFromKey >= 0 ? qs[idxFromKey] : null)
+          const qType = (qObj?.type === 'long' || qObj?.type === 'short' ? qObj.type : 'mcq') as 'mcq' | 'short' | 'long'
+          submissions[lid][qk] = {
+            type: qType,
+            status: 'completed',
+            submittedAt: nowIso,
+          }
+        }
+      }
+    }
+  } else if (input.action === 'submit_question') {
+    if (input.lessonId === undefined || !input.questionKey) {
+      throw new ServiceError('lessonId and questionKey are required.', 400)
+    }
+    const lKey = String(input.lessonId)
+    const qKey = String(input.questionKey)
+    lastLessonId = lKey
+
+    const lessonDoc = lessons.find((l) => String(l.id) === lKey)
+    if (!lessonDoc) {
+      throw new ServiceError('Lesson not found in this course.', 404)
+    }
+    const qs: any[] = Array.isArray(lessonDoc.questions) ? lessonDoc.questions : []
+    const qObj = qs.find((pq, idx) => (pq?.id ? String(pq.id) : `q_${idx}`) === qKey)
+    if (!qObj) {
+      throw new ServiceError('Question not found in this lesson.', 404)
+    }
+
+    if (!submissions[lKey]) submissions[lKey] = {}
+    const qType = (qObj.type === 'long' || qObj.type === 'short' ? qObj.type : 'mcq') as 'mcq' | 'short' | 'long'
+
+    if (qType === 'short' || qType === 'long') {
+      const answerText = String(input.answerText ?? '').trim()
+      const minWords = Number(qObj.minWords) > 0 ? Number(qObj.minWords) : qType === 'long' ? 50 : 15
+      const wc = countWords(answerText)
+      if (wc < minWords) {
+        throw new ServiceError(
+          `Minimum ${minWords} words required (currently ${wc} words).`,
+          400,
+        )
+      }
+      submissions[lKey][qKey] = {
+        type: qType,
+        status: 'completed',
+        answerText,
+        wordCount: wc,
+        minWords,
+        submittedAt: nowIso,
+      }
+    } else {
+      const mcqMode = qObj.mcqMode === 'dynamic' ? 'dynamic' : 'static'
+      if (mcqMode === 'dynamic' || input.selectedOption !== undefined) {
+        const chosen = String(input.selectedOption ?? '').trim()
+        if (!chosen) {
+          throw new ServiceError('Please select an option first.', 400)
+        }
+        const isCorrect = isMcqOptionCorrect(qObj, chosen)
+        submissions[lKey][qKey] = {
+          type: 'mcq',
+          mcqMode,
+          status: 'completed',
+          selectedOption: chosen,
+          isCorrect,
+          submittedAt: nowIso,
+        }
+      } else if (input.markDone === false) {
+        delete submissions[lKey][qKey]
+      } else {
+        submissions[lKey][qKey] = {
+          type: 'mcq',
+          mcqMode: 'static',
+          status: 'completed',
+          submittedAt: nowIso,
+        }
+      }
+    }
+  }
+
+  const stats = computeEnrollmentProgressStats(lessons, Array.from(completedSet), submissions)
+  const completedAt =
+    stats.completionPercent === 100
+      ? enrollment.completedAt || nowIso
+      : null
+
+  await api(payload).update({
+    collection: 'course-enrollments',
+    id: enrollment.id,
+    data: {
+      completedLessonIds: stats.completedLessonIds,
+      questionSubmissions: stats.questionSubmissions,
+      completionPercent: stats.completionPercent,
+      completedLessonsCount: stats.completedLessonsCount,
+      totalLessonsCount: stats.totalLessonsCount,
+      completedQuestionsCount: stats.completedQuestionsCount,
+      totalQuestionsCount: stats.totalQuestionsCount,
+      quizCorrectCount: stats.quizCorrectCount,
+      quizAttemptedCount: stats.quizAttemptedCount,
+      lastLessonId,
+      lastActivityAt: nowIso,
+      completedAt,
+    },
+    overrideAccess: true,
+  })
+
+  return {
+    enrollmentId: enrollment.id,
+    courseId: skillCourseId,
+    ...stats,
+    lastLessonId,
+    lastActivityAt: nowIso,
+    completedAt,
+  }
 }

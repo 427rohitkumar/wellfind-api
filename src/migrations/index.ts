@@ -28,6 +28,8 @@ import * as migration_20261207_030000_study_courses from './20261207_030000_stud
 import * as migration_20261207_040000_skill_courses_and_enrollments from './20261207_040000_skill_courses_and_enrollments';
 import * as migration_20261207_050000_course_categories_and_payment_links from './20261207_050000_course_categories_and_payment_links';
 import * as migration_20261208_030000_study_material_sections from './20261208_030000_study_material_sections';
+import * as migration_20261209_140000_course_enrollment_progress from './20261209_140000_course_enrollment_progress';
+import * as migration_20261209_150000_skill_based_teachers from './20261209_150000_skill_based_teachers';
 
 export const migrations = [
   {
@@ -179,5 +181,15 @@ export const migrations = [
     up: migration_20261208_030000_study_material_sections.up,
     down: migration_20261208_030000_study_material_sections.down,
     name: '20261208_030000_study_material_sections',
+  },
+  {
+    up: migration_20261209_140000_course_enrollment_progress.up,
+    down: migration_20261209_140000_course_enrollment_progress.down,
+    name: '20261209_140000_course_enrollment_progress',
+  },
+  {
+    up: migration_20261209_150000_skill_based_teachers.up,
+    down: migration_20261209_150000_skill_based_teachers.down,
+    name: '20261209_150000_skill_based_teachers',
   },
 ];

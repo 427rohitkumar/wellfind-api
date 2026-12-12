@@ -64,8 +64,8 @@ export async function listBackups(): Promise<BackupFileInfo[]> {
 }
 
 export async function createBackup(opts: {
-  scope: BackupScope
-  format: BackupFormat
+  scope?: BackupScope
+  format?: BackupFormat
   prefix?: 'wellfind' | 'wellfind_auto'
 }): Promise<BackupFileInfo> {
   // The project-wide variable is DATABASE_URL; DATABASE_URI is kept as a legacy fallback.
@@ -75,7 +75,7 @@ export async function createBackup(opts: {
   }
 
   const scope: BackupScope = opts.scope === 'data_only' ? 'data_only' : 'full'
-  const format: BackupFormat = opts.format === 'dump' ? 'dump' : 'sql'
+  const format: BackupFormat = opts.format === 'sql' ? 'sql' : 'dump'
   const prefix = opts.prefix === 'wellfind_auto' ? 'wellfind_auto' : 'wellfind'
 
   const dir = getBackupDir()

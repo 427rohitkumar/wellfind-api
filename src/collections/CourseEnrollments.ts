@@ -61,5 +61,18 @@ export const CourseEnrollments: CollectionConfig = {
       ],
       index: true,
     },
+    // Student Course Progress & Interactive Question Tracking (persisted in DB)
+    { name: 'completedLessonIds', type: 'json' },
+    { name: 'questionSubmissions', type: 'json' },
+    { name: 'completionPercent', type: 'number', defaultValue: 0, min: 0, max: 100 },
+    { name: 'completedLessonsCount', type: 'number', defaultValue: 0, min: 0 },
+    { name: 'totalLessonsCount', type: 'number', defaultValue: 0, min: 0 },
+    { name: 'completedQuestionsCount', type: 'number', defaultValue: 0, min: 0 },
+    { name: 'totalQuestionsCount', type: 'number', defaultValue: 0, min: 0 },
+    { name: 'quizCorrectCount', type: 'number', defaultValue: 0, min: 0 },
+    { name: 'quizAttemptedCount', type: 'number', defaultValue: 0, min: 0 },
+    { name: 'lastLessonId', type: 'text', maxLength: 60 },
+    { name: 'lastActivityAt', type: 'date' },
+    { name: 'completedAt', type: 'date' },
   ],
 }

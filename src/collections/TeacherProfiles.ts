@@ -335,6 +335,37 @@ export const TeacherProfiles: CollectionConfig = {
         description: 'Bank and UPI payout accounts configured by the teacher for salary/stipend disbursements.',
       },
     },
+    {
+      name: 'teacherCategory',
+      label: 'Teacher Category',
+      type: 'select',
+      options: [
+        { label: 'Normal Teacher (Home Tuition)', value: 'normal' },
+        { label: 'Skill-Based Teacher', value: 'skill_based' },
+      ],
+      defaultValue: 'normal',
+      index: true,
+    },
+    {
+      name: 'skillTrack',
+      label: 'Skill Track',
+      type: 'select',
+      options: [
+        { label: 'IT', value: 'IT' },
+        { label: 'Non-IT', value: 'Non-IT' },
+        { label: 'Both', value: 'Both' },
+      ],
+    },
+    {
+      name: 'skills',
+      label: 'Skills / Technologies',
+      type: 'json',
+    },
+    {
+      name: 'assignedSkillCourseIds',
+      label: 'Assigned Skill Course IDs',
+      type: 'json',
+    },
   ],
   timestamps: true,
 }
