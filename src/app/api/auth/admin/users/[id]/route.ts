@@ -49,14 +49,21 @@ export async function PATCH(
     // Prevent deleting/demoting the last active super_admin is handled in delete/block/suspend routes
     // For PATCH, prevent changing the last active super_admin's role or status away from active/super_admin
 
-    let body: { email?: string; role?: string; roles?: string[]; contentClasses?: string[]; status?: string }
+    let body: {
+      email?: string
+      role?: string
+      roles?: string[]
+      contentClasses?: string[]
+      status?: string
+      waiveRegistrationFee?: boolean
+    }
     try {
       body = await request.json()
     } catch {
       return Response.json({ error: 'Invalid request body.' }, { status: 400 })
     }
 
-    const { email, role, roles, contentClasses, status } = body
+    const { email, role, roles, contentClasses, status, waiveRegistrationFee } = body
 
     const validRoles: readonly string[] = SUPPORTED_ROLES
     const validStatuses = ['active', 'blocked', 'suspended']
@@ -154,6 +161,44 @@ export async function PATCH(
     })
 
     const updatedUser = updated as any
+    const updatedRoles = extractRoles(updatedUser.roles, updatedUser.role)
+
+    if (waiveRegistrationFee === true && updatedRoles.includes('teacher')) {
+      const profiles = await payload.find({
+        collection: 'teacher-profiles',
+        where: { user: { equals: targetUserId } },
+        limit: 1,
+        overrideAccess: true,
+      })
+      const profile = profiles.docs[0] as any
+      if (profile) {
+        const fee = (profile.registrationFee ?? {}) as Record<string, unknown>
+        const alreadyDeducted = Number(fee.deductedAmount || 0) > 0
+        if (fee.status !== 'paid' && !alreadyDeducted) {
+          const oneYearIso = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
+          const existingExpiry =
+            typeof fee.expiresAt === 'string' && new Date(fee.expiresAt).getTime() > Date.now()
+              ? fee.expiresAt
+              : oneYearIso
+          await payload.update({
+            collection: 'teacher-profiles',
+            id: profile.id,
+            overrideAccess: true,
+            data: {
+              registrationFee: {
+                ...fee,
+                status: 'waived',
+                recoveryMode: 'none',
+                paymentDate: 'Waived (Admin-Teacher)',
+                transactionRef: 'ADMIN-WAIVED',
+                expiresAt: existingExpiry,
+                isTestModePayment: false,
+              },
+            },
+          })
+        }
+      }
+    }
 
     return Response.json({
       message: 'User updated successfully.',
@@ -161,7 +206,7 @@ export async function PATCH(
         id: updatedUser.id,
         email: updatedUser.email,
         role: updatedUser.role,
-        roles: extractRoles(updatedUser.roles, updatedUser.role),
+        roles: updatedRoles,
         status: updatedUser.status,
         updatedAt: updatedUser.updatedAt,
       },
