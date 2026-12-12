@@ -32,6 +32,8 @@ export interface NoteSection {
   audioUrl?: string
   audioSrtName?: string
   audioSync?: AudioSyncCue[]
+  playerUrl?: string
+  playerName?: string
 }
 
 export const MAX_SECTIONS = 40
@@ -162,8 +164,10 @@ export function sectionInput(raw: unknown, cleanHtml: (v: unknown) => string): N
     const audioUrl = cleanAudioUrl(item.audioUrl)
     const audioSrtName = plainText(item.audioSrtName, 160)
     const audioSync = readAudioSync(item.audioSync)
+    const playerUrl = cleanAudioUrl(item.playerUrl)
+    const playerName = plainText(item.playerName, 160)
     const id = plainText(item.id, 60) || `sec-${i + 1}`
-    return { id, title, body, hinglishBody, summaryBody, audioUrl, audioSrtName, audioSync }
+    return { id, title, body, hinglishBody, summaryBody, audioUrl, audioSrtName, audioSync, playerUrl, playerName }
   })
 }
 
@@ -176,7 +180,8 @@ export function readSections(value: unknown): NoteSection[] {
         (String((s as NoteSection).title ?? '').trim() ||
           String((s as NoteSection).body ?? '').trim() ||
           String((s as NoteSection).hinglishBody ?? '').trim() ||
-          String((s as NoteSection).summaryBody ?? '').trim()),
+          String((s as NoteSection).summaryBody ?? '').trim() ||
+          String((s as NoteSection).playerUrl ?? '').trim()),
     )
     .map((s, i) => ({
       id: String((s as NoteSection).id || `sec-${i + 1}`),
@@ -187,6 +192,8 @@ export function readSections(value: unknown): NoteSection[] {
       audioUrl: cleanAudioUrl((s as NoteSection).audioUrl),
       audioSrtName: String((s as NoteSection).audioSrtName || ''),
       audioSync: readAudioSync((s as NoteSection).audioSync),
+      playerUrl: cleanAudioUrl((s as NoteSection).playerUrl),
+      playerName: String((s as NoteSection).playerName || ''),
     }))
 }
 

@@ -176,6 +176,8 @@ export const noteContent = (doc: Doc) => {
     body,
     sections,
     videos: readVideos(doc.videos),
+    playerUrl: sections[0]?.playerUrl || '',
+    playerName: sections[0]?.playerName || '',
     intro: (doc.intro as string) || '',
     learnPoints,
     keyPoints,
@@ -417,6 +419,18 @@ function merge(existing: Doc, body: Doc, actor: StudyActor): Doc {
     body.sections !== undefined
       ? sectionInput(body.sections, cleanNoteHtml)
       : readSections(existing.sections)
+
+  if (body.playerUrl !== undefined || body.playerName !== undefined) {
+    const rawUrl = String(body.playerUrl ?? '').trim()
+    const cleanUrl = rawUrl && isSharedImage(rawUrl) ? rawUrl.slice(0, 1000) : ''
+    const cleanName = plainText(body.playerName, 160)
+    if (sections.length === 0 && cleanUrl) {
+      sections.push({ id: 'sec-1', title: 'Section 1', body: '' })
+    }
+    if (sections.length > 0) {
+      sections[0] = { ...sections[0], playerUrl: cleanUrl, playerName: cleanUrl ? cleanName : '' }
+    }
+  }
   const rawHtml = body.body !== undefined ? cleanNoteHtml(body.body) : String(existing.body ?? '')
   // Keep body populated from sections when sections are used so search, reading time, and legacy readers stay in sync.
   const html =

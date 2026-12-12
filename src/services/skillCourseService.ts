@@ -982,6 +982,8 @@ export async function listStudentCourses(payload: Payload, user: { id: number; e
           sections: Array.isArray(d.sections) ? d.sections : [],
           body: d.body || null,
           youtubeUrl: Array.isArray(d.videos) && d.videos[0]?.videoId ? `https://www.youtube.com/watch?v=${d.videos[0].videoId}` : '',
+          playerUrl: Array.isArray(d.sections) && d.sections[0]?.playerUrl ? String(d.sections[0].playerUrl) : '',
+          playerName: Array.isArray(d.sections) && d.sections[0]?.playerName ? String(d.sections[0].playerName) : '',
           readingMinutes: d.readingMinutes || null,
           practiceQuestions: d.questions || null,
           courseName: d.courseName || '',

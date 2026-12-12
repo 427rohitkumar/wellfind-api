@@ -3,6 +3,7 @@ import { canWrite } from '@/lib/permissions'
 import { resolveStudyActor } from '@/services/studyMaterialService'
 import {
   deleteStudyAudio,
+  deleteStudyPlayer,
   listOwnDocuments,
   uploadAvatar,
   uploadDocument,
@@ -10,6 +11,7 @@ import {
   uploadCourseVideo,
   uploadStudyAudio,
   uploadStudyImage,
+  uploadStudyPlayer,
 } from '@/services/uploadService'
 
 /**
@@ -54,6 +56,12 @@ export async function POST(request: Request): Promise<Response> {
       return apiSuccess(await uploadStudyAudio(auth.payload, auth.user, formData), 'Audio uploaded.', 201)
     }
 
+    if (purpose === 'study-player') {
+      const actor = await resolveStudyActor(request)
+      if (!actor.ok) return actor.response
+      return apiSuccess(await uploadStudyPlayer(auth.payload, auth.user, formData), 'Interactive video player uploaded.', 201)
+    }
+
     if (purpose === 'avatar') return apiSuccess(await uploadAvatar(auth.payload, auth.user, formData), 'Profile photo updated.', 201)
     if (purpose === 'document') return apiSuccess(await uploadDocument(auth.payload, auth.user, formData), 'File uploaded.', 201)
     return apiError("purpose must be 'avatar', 'document', 'course-thumbnail', 'course-video' or 'study-image'.", 400, [{ field: 'purpose', message: 'Invalid purpose.' }])
@@ -93,13 +101,16 @@ export async function DELETE(request: Request): Promise<Response> {
       }
     }
 
-    if (purpose !== 'study-audio') {
-      return apiError("purpose must be 'study-audio'.", 400, [{ field: 'purpose', message: 'Invalid purpose.' }])
+    if (purpose !== 'study-audio' && purpose !== 'study-player') {
+      return apiError("purpose must be 'study-audio' or 'study-player'.", 400, [{ field: 'purpose', message: 'Invalid purpose.' }])
     }
     const actor = await resolveStudyActor(request)
     if (!actor.ok) return actor.response
-
-    return apiSuccess(await deleteStudyAudio(auth.payload, url), 'Audio deleted from server.')
+    const result =
+      purpose === 'study-player'
+        ? await deleteStudyPlayer(auth.payload, url)
+        : await deleteStudyAudio(auth.payload, url)
+    return apiSuccess(result, 'File deleted.')
   } catch (err: unknown) {
     return handleRouteError(err, 'Failed to delete the file.')
   }
