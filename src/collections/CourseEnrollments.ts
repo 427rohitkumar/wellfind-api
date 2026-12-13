@@ -6,8 +6,13 @@ export const CourseEnrollments: CollectionConfig = {
   slug: 'course-enrollments',
   admin: { useAsTitle: 'studentEmail', defaultColumns: ['course', 'studentEmail', 'paymentStatus', 'status', 'expiresAt'] },
   access: {
-    read: ({ req: { user } }) => canRead(user, 'courses') || Boolean(user),
-    create: ({ req: { user } }) => canWrite(user, 'courses') || Boolean(user),
+    // Enrollments decide course access and certificates: students read only their own and never write directly.
+    // Checkout and progress go through services (overrideAccess).
+    read: ({ req: { user } }) => {
+      if (!user) return false
+      return canRead(user, 'courses') || { student: { equals: user.id } }
+    },
+    create: ({ req: { user } }) => canWrite(user, 'courses'),
     update: ({ req: { user } }) => canWrite(user, 'courses'),
     delete: ({ req: { user } }) => canWrite(user, 'courses'),
   },
