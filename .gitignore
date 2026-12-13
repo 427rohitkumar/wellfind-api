@@ -43,6 +43,7 @@ next-env.d.ts
 .env.production
 
 /media
+/course-certificates
 
 # Playwright
 node_modules/

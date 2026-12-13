@@ -29,6 +29,8 @@ import { StudyBooks } from './collections/StudyBooks'
 import { StudyCourses } from './collections/StudyCourses'
 import { SkillCourses } from './collections/SkillCourses'
 import { CourseEnrollments } from './collections/CourseEnrollments'
+import { CourseCertificates } from './collections/CourseCertificates'
+import { CertificateSettings } from './globals/CertificateSettings'
 import { StudyMaterials } from './collections/StudyMaterials'
 import { TeachingSessions } from './collections/TeachingSessions'
 import { TeacherFeedbacks } from './collections/TeacherFeedbacks'
@@ -129,6 +131,7 @@ export default buildConfig({
     StudyCourses,
     SkillCourses,
     CourseEnrollments,
+    CourseCertificates,
     StudyMaterials,
     TeachingSessions,
     TeacherFeedbacks,
@@ -156,7 +159,7 @@ export default buildConfig({
     FinancialScenarios,
     FinancialAuditLogs,
   ],
-  globals: [TeacherEvaluationConfig, FinancialSettings],
+  globals: [TeacherEvaluationConfig, FinancialSettings, CertificateSettings],
   editor: lexicalEditor(),
   secret: process.env.PAYLOAD_SECRET || '',
   email: emailAdapter,
@@ -178,6 +181,7 @@ export default buildConfig({
       collections: {
         media: { adapter: cloudinaryAdapter({ access: 'public' }), prefix: `${cloudinaryRootFolder()}/media`, disablePayloadAccessControl: true },
         'user-files': { adapter: cloudinaryAdapter({ access: 'private' }), prefix: `${cloudinaryRootFolder()}/user-files` },
+        'course-certificates': { adapter: cloudinaryAdapter({ access: 'private' }), prefix: `${cloudinaryRootFolder()}/certificates` },
         'teacher-documents': { adapter: cloudinaryAdapter({ access: 'private' }), prefix: `${cloudinaryRootFolder()}/kyc` },
       },
     }),

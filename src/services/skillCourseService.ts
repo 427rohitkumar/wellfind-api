@@ -30,6 +30,7 @@ export interface SkillCourseInput {
   toolsCovered?: string[]
   hardwareReq?: string
   certificateIncluded?: boolean
+  certificateMinQuizScore?: number
   highlights?: string[]
   studyCourseName?: string
   planName?: string
@@ -102,6 +103,7 @@ function serializeCourse(doc: Doc, enrollments: Doc[] = [], lessonCount = 0) {
     toolsCovered: Array.isArray(doc.toolsCovered) ? doc.toolsCovered : [],
     hardwareReq: doc.hardwareReq || '',
     certificateIncluded: Boolean(doc.certificateIncluded ?? true),
+    certificateMinQuizScore: Number(doc.certificateMinQuizScore || 0),
     highlights: Array.isArray(doc.highlights) ? doc.highlights : [],
     studyCourseName: doc.studyCourseName || '',
     linkedLessonCount: lessonCount,
@@ -313,6 +315,9 @@ export async function saveSkillCourse(payload: Payload, input: SkillCourseInput,
     toolsCovered: Array.isArray(input.toolsCovered) ? input.toolsCovered : [],
     hardwareReq: input.hardwareReq?.trim() || '',
     certificateIncluded: input.certificateIncluded ?? true,
+    ...(input.certificateMinQuizScore !== undefined
+      ? { certificateMinQuizScore: Math.min(100, Math.max(0, Number(input.certificateMinQuizScore) || 0)) }
+      : {}),
     highlights: Array.isArray(input.highlights) ? input.highlights : [],
     studyCourseName: input.studyCourseName?.trim() || '',
     planName: input.planName?.trim() || 'Standard Plan',

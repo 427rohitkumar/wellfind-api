@@ -84,6 +84,7 @@ export interface Config {
     'study-courses': StudyCourse;
     'skill-courses': SkillCourse;
     'course-enrollments': CourseEnrollment;
+    'course-certificates': CourseCertificate;
     'study-materials': StudyMaterial;
     'teaching-sessions': TeachingSession;
     'teacher-feedbacks': TeacherFeedback;
@@ -134,6 +135,7 @@ export interface Config {
     'study-courses': StudyCoursesSelect<false> | StudyCoursesSelect<true>;
     'skill-courses': SkillCoursesSelect<false> | SkillCoursesSelect<true>;
     'course-enrollments': CourseEnrollmentsSelect<false> | CourseEnrollmentsSelect<true>;
+    'course-certificates': CourseCertificatesSelect<false> | CourseCertificatesSelect<true>;
     'study-materials': StudyMaterialsSelect<false> | StudyMaterialsSelect<true>;
     'teaching-sessions': TeachingSessionsSelect<false> | TeachingSessionsSelect<true>;
     'teacher-feedbacks': TeacherFeedbacksSelect<false> | TeacherFeedbacksSelect<true>;
@@ -172,10 +174,12 @@ export interface Config {
   globals: {
     'teacher-evaluation-config': TeacherEvaluationConfig;
     'financial-settings': FinancialSetting;
+    'certificate-settings': CertificateSetting;
   };
   globalsSelect: {
     'teacher-evaluation-config': TeacherEvaluationConfigSelect<false> | TeacherEvaluationConfigSelect<true>;
     'financial-settings': FinancialSettingsSelect<false> | FinancialSettingsSelect<true>;
+    'certificate-settings': CertificateSettingsSelect<false> | CertificateSettingsSelect<true>;
   };
   locale: null;
   widgets: {
@@ -898,6 +902,7 @@ export interface SkillCourse {
     | null;
   hardwareReq?: string | null;
   certificateIncluded?: boolean | null;
+  certificateMinQuizScore?: number | null;
   highlights?:
     | {
         [k: string]: unknown;
@@ -972,8 +977,56 @@ export interface CourseEnrollment {
   lastLessonId?: string | null;
   lastActivityAt?: string | null;
   completedAt?: string | null;
+  certificateRejectedAt?: string | null;
+  certificateRejectionReason?: string | null;
   updatedAt: string;
   createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "course-certificates".
+ */
+export interface CourseCertificate {
+  id: number;
+  certificateId: string;
+  activeKey?: string | null;
+  enrollment?: (number | null) | CourseEnrollment;
+  course?: (number | null) | SkillCourse;
+  student?: (number | null) | User;
+  studentName: string;
+  courseName: string;
+  completionDate: string;
+  issueDate: string;
+  signatoryName: string;
+  signatoryDesignation: string;
+  verificationUrl: string;
+  status: 'valid' | 'revoked';
+  issuedBy?: (number | null) | User;
+  revokedBy?: (number | null) | User;
+  revokedAt?: string | null;
+  revocationReason?: string | null;
+  history?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  prefix?: string | null;
+  _objectKey?: string | null;
+  updatedAt: string;
+  createdAt: string;
+  url?: string | null;
+  thumbnailURL?: string | null;
+  filename?: string | null;
+  mimeType?: string | null;
+  filesize?: number | null;
+  width?: number | null;
+  height?: number | null;
+  focalX?: number | null;
+  focalY?: number | null;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -2310,6 +2363,10 @@ export interface PayloadLockedDocument {
         value: number | CourseEnrollment;
       } | null)
     | ({
+        relationTo: 'course-certificates';
+        value: number | CourseCertificate;
+      } | null)
+    | ({
         relationTo: 'study-materials';
         value: number | StudyMaterial;
       } | null)
@@ -2920,6 +2977,7 @@ export interface SkillCoursesSelect<T extends boolean = true> {
   toolsCovered?: T;
   hardwareReq?: T;
   certificateIncluded?: T;
+  certificateMinQuizScore?: T;
   highlights?: T;
   studyCourseName?: T;
   planName?: T;
@@ -2969,8 +3027,47 @@ export interface CourseEnrollmentsSelect<T extends boolean = true> {
   lastLessonId?: T;
   lastActivityAt?: T;
   completedAt?: T;
+  certificateRejectedAt?: T;
+  certificateRejectionReason?: T;
   updatedAt?: T;
   createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "course-certificates_select".
+ */
+export interface CourseCertificatesSelect<T extends boolean = true> {
+  certificateId?: T;
+  activeKey?: T;
+  enrollment?: T;
+  course?: T;
+  student?: T;
+  studentName?: T;
+  courseName?: T;
+  completionDate?: T;
+  issueDate?: T;
+  signatoryName?: T;
+  signatoryDesignation?: T;
+  verificationUrl?: T;
+  status?: T;
+  issuedBy?: T;
+  revokedBy?: T;
+  revokedAt?: T;
+  revocationReason?: T;
+  history?: T;
+  prefix?: T;
+  _objectKey?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  url?: T;
+  thumbnailURL?: T;
+  filename?: T;
+  mimeType?: T;
+  filesize?: T;
+  width?: T;
+  height?: T;
+  focalX?: T;
+  focalY?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -3837,6 +3934,17 @@ export interface FinancialSetting {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "certificate-settings".
+ */
+export interface CertificateSetting {
+  id: number;
+  signatoryName?: string | null;
+  signatoryDesignation?: string | null;
+  updatedAt?: string | null;
+  createdAt?: string | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "teacher-evaluation-config_select".
  */
 export interface TeacherEvaluationConfigSelect<T extends boolean = true> {
@@ -3883,6 +3991,17 @@ export interface FinancialSettingsSelect<T extends boolean = true> {
         googleAdsenseEnabled?: T;
         futureAcademicServicesEnabled?: T;
       };
+  updatedAt?: T;
+  createdAt?: T;
+  globalType?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "certificate-settings_select".
+ */
+export interface CertificateSettingsSelect<T extends boolean = true> {
+  signatoryName?: T;
+  signatoryDesignation?: T;
   updatedAt?: T;
   createdAt?: T;
   globalType?: T;

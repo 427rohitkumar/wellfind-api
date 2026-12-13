@@ -186,3 +186,15 @@ export async function uploadToCloudinary(
   }
 }
 
+
+/** Server-side read of a privately stored raw file (for example a certificate PDF), by its storage path. */
+export async function privateRawFile(path: string): Promise<Buffer | null> {
+  ensureConfigured()
+  const url = cloudinary.utils.private_download_url(path, '', {
+    resource_type: 'raw',
+    type: 'authenticated',
+    expires_at: Math.floor(Date.now() / 1000) + 300,
+  })
+  const res = await fetch(url)
+  return res.ok ? Buffer.from(await res.arrayBuffer()) : null
+}

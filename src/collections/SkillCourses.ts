@@ -37,6 +37,8 @@ export const SkillCourses: CollectionConfig = {
     { name: 'toolsCovered', type: 'json' },
     { name: 'hardwareReq', type: 'text', maxLength: 400 },
     { name: 'certificateIncluded', type: 'checkbox', defaultValue: true },
+    /** 0 = no quiz requirement; otherwise the share of correct MCQ answers needed for a certificate. */
+    { name: 'certificateMinQuizScore', type: 'number', defaultValue: 0, min: 0, max: 100 },
     { name: 'highlights', type: 'json' },
     /** Links to StudyCourses.courseName created by Content Manager */
     { name: 'studyCourseName', type: 'text', index: true, maxLength: 120 },

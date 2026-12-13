@@ -79,5 +79,8 @@ export const CourseEnrollments: CollectionConfig = {
     { name: 'lastLessonId', type: 'text', maxLength: 60 },
     { name: 'lastActivityAt', type: 'date' },
     { name: 'completedAt', type: 'date' },
+    // Set when staff refuse a certificate; cleared when one is issued.
+    { name: 'certificateRejectedAt', type: 'date' },
+    { name: 'certificateRejectionReason', type: 'textarea', maxLength: 500 },
   ],
 }

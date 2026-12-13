@@ -30,6 +30,7 @@ import * as migration_20261207_050000_course_categories_and_payment_links from '
 import * as migration_20261208_030000_study_material_sections from './20261208_030000_study_material_sections';
 import * as migration_20261209_140000_course_enrollment_progress from './20261209_140000_course_enrollment_progress';
 import * as migration_20261209_150000_skill_based_teachers from './20261209_150000_skill_based_teachers';
+import * as migration_20261213_120000_course_certificates from './20261213_120000_course_certificates';
 
 export const migrations = [
   {
@@ -191,5 +192,10 @@ export const migrations = [
     up: migration_20261209_150000_skill_based_teachers.up,
     down: migration_20261209_150000_skill_based_teachers.down,
     name: '20261209_150000_skill_based_teachers',
+  },
+  {
+    up: migration_20261213_120000_course_certificates.up,
+    down: migration_20261213_120000_course_certificates.down,
+    name: '20261213_120000_course_certificates',
   },
 ];

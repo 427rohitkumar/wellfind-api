@@ -37,6 +37,8 @@
     "next": "16.3.3",
     "nodemailer": "^6.9.16",
     "payload": "3.92.1",
+    "pdf-lib": "^1.17.1",
+    "qrcode-generator": "^2.0.4",
     "react": "19.2.6",
     "react-dom": "19.2.6",
     "sharp": "0.35.4",
