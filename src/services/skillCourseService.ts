@@ -66,7 +66,7 @@ function computeExpiryMeta(enrollment: Doc) {
 }
 
 function serializeCourse(doc: Doc, enrollments: Doc[] = [], lessonCount = 0) {
-  const paid = enrollments.filter((e) => e.paymentStatus === 'paid')
+  const paid = enrollments.filter((e) => e.paymentStatus === 'paid' && !e.isTestRecord)
   let activeStudents = 0
   let expiredStudents = 0
   let totalRevenue = 0
@@ -165,6 +165,7 @@ function serializeEnrollment(e: Doc) {
     lastLessonId: e.lastLessonId ? String(e.lastLessonId) : null,
     lastActivityAt: e.lastActivityAt || null,
     completedAt: e.completedAt || null,
+    isTestRecord: Boolean(e.isTestRecord),
   }
 }
 
@@ -255,8 +256,12 @@ export async function getCourseSalesAnalytics(payload: Payload) {
     return serializeCourse(c, byCourse.get(c.id) || [], lCount)
   })
 
-  const paidEnrollments = allEnrollments.filter((e) => e.paymentStatus === 'paid')
-  const pendingPayments = allEnrollments.filter((e) => e.paymentStatus === 'pending').length
+  const realEnrollments = allEnrollments.filter((e) => !e.isTestRecord)
+  const testPaidEnrollments = allEnrollments.filter((e) => Boolean(e.isTestRecord) && e.paymentStatus === 'paid')
+  const testRevenue = testPaidEnrollments.reduce((sum, e) => sum + Number(e.amountPaid || 0), 0)
+
+  const paidEnrollments = realEnrollments.filter((e) => e.paymentStatus === 'paid')
+  const pendingPayments = realEnrollments.filter((e) => e.paymentStatus === 'pending').length
   const totalRevenue = paidEnrollments.reduce((sum, e) => sum + Number(e.amountPaid || 0), 0)
   const activeStudents = courseBreakdown.reduce((sum, c) => sum + (c.analytics?.activeStudents || 0), 0)
   const expiredStudents = courseBreakdown.reduce((sum, c) => sum + (c.analytics?.expiredStudents || 0), 0)
@@ -278,6 +283,10 @@ export async function getCourseSalesAnalytics(payload: Payload) {
       pendingPayments,
       totalRevenue,
       averageCompletionRate,
+    },
+    testSummary: {
+      testStudentsCount: testPaidEnrollments.length,
+      testRevenue,
     },
     courseBreakdown,
     recentEnrollments: allEnrollments.map(serializeEnrollment),

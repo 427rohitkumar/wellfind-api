@@ -82,5 +82,7 @@ export const CourseEnrollments: CollectionConfig = {
     // Set when staff refuse a certificate; cleared when one is issued.
     { name: 'certificateRejectedAt', type: 'date' },
     { name: 'certificateRejectionReason', type: 'textarea', maxLength: 500 },
+    { name: 'reviewToken', type: 'text', unique: true, index: true, maxLength: 80 },
+    { name: 'isTestRecord', type: 'checkbox', defaultValue: false, index: true },
   ],
 }
