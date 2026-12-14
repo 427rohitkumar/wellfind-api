@@ -365,3 +365,167 @@ export async function getMyAssignedSkillCourses(payload: Payload, userId: number
     assignedCourses,
   }
 }
+
+export interface AdminTeacherConfigInput {
+  teacherCategory?: 'normal' | 'skill_based'
+  skillTrack?: 'IT' | 'Non-IT' | 'Both'
+  skills?: string[] | string
+  assignedSkillCourseIds?: Array<number | string>
+}
+
+/**
+ * Ensures an admin/staff user who has been assigned the `teacher` role has an approved
+ * `teacher-profiles` record configured as either `normal` or `skill_based` (with track,
+ * skill roles, and optional assigned skill courses).
+ */
+export async function syncAdminTeacherProfile(
+  payload: Payload,
+  targetUser: { id: number | string; email?: string; fullName?: string; phone?: string },
+  adminId: number | string,
+  teacherConfig: AdminTeacherConfigInput,
+  waiveRegistrationFee?: boolean,
+) {
+  const teacherCategory = teacherConfig.teacherCategory === 'skill_based' ? 'skill_based' : 'normal'
+  const skillTrack =
+    teacherConfig.skillTrack === 'Non-IT' || teacherConfig.skillTrack === 'Both'
+      ? teacherConfig.skillTrack
+      : 'IT'
+  const skillsList = normalizeSkills(teacherConfig.skills, '')
+  const assignedIds = Array.isArray(teacherConfig.assignedSkillCourseIds)
+    ? teacherConfig.assignedSkillCourseIds
+        .map((id) => Number(id))
+        .filter((n) => Number.isFinite(n) && n > 0)
+    : undefined
+
+  const existingRes = await (payload as any).find({
+    collection: 'teacher-profiles',
+    where: { user: { equals: targetUser.id } },
+    limit: 1,
+    depth: 0,
+    overrideAccess: true,
+  })
+  const existing = existingRes.docs?.[0] as Record<string, any> | undefined
+
+  if (existing) {
+    const updateData: Record<string, unknown> = {
+      teacherCategory,
+    }
+    if (teacherCategory === 'skill_based') {
+      updateData.skillTrack = skillTrack
+      updateData.skills = skillsList
+      if (assignedIds !== undefined) {
+        updateData.assignedSkillCourseIds = assignedIds
+      }
+      if (skillsList.length > 0) {
+        updateData.primarySubject = skillsList.join(', ').slice(0, 200)
+      }
+    }
+    if (waiveRegistrationFee === true || teacherCategory === 'skill_based') {
+      const fee = (existing.registrationFee ?? {}) as Record<string, unknown>
+      const alreadyDeducted = Number(fee.deductedAmount || 0) > 0
+      if (fee.status !== 'paid' && !alreadyDeducted) {
+        const oneYearIso = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
+        updateData.registrationFee = {
+          ...fee,
+          status: 'waived',
+          recoveryMode: 'none',
+          paymentDate:
+            teacherCategory === 'skill_based' ? 'Not Applicable' : 'Waived (Admin-Teacher)',
+          transactionRef:
+            teacherCategory === 'skill_based' ? 'SKILL-TEACHER-WAIVED' : 'ADMIN-WAIVED',
+          expiresAt:
+            typeof fee.expiresAt === 'string' && new Date(fee.expiresAt).getTime() > Date.now()
+              ? fee.expiresAt
+              : oneYearIso,
+          isTestModePayment: false,
+        }
+      }
+    }
+
+    const updated = await (payload as any).update({
+      collection: 'teacher-profiles',
+      id: existing.id,
+      data: updateData,
+      overrideAccess: true,
+    })
+    return updated
+  }
+
+  // Create a minimal approved TeacherEnquiry + TeacherProfile so required schema fields are satisfied
+  const email = String(targetUser.email || '').trim().toLowerCase()
+  const displayName =
+    String(targetUser.fullName || '').trim() ||
+    (email ? email.split('@')[0] : `Faculty #${targetUser.id}`)
+  const phone = String(targetUser.phone || '').trim() || '0000000000'
+  const primarySubject =
+    skillsList.length > 0
+      ? skillsList.join(', ').slice(0, 200)
+      : teacherCategory === 'skill_based'
+        ? 'Skill-Based Instruction'
+        : 'General Tuition'
+
+  const enquiry = (await (payload as any).create({
+    collection: 'teacher-enquiries',
+    data: {
+      fullName: displayName.slice(0, 200),
+      mobileNumber: phone.slice(0, 20),
+      email: email || undefined,
+      highestQualification: 'Admin / Staff Faculty',
+      teachingExperience: '1+ years',
+      primarySubject,
+      classLevel: teacherCategory === 'skill_based' ? 'Skill Courses' : 'Classes 1–10',
+      teachingLocality: 'Patna',
+      preferredAvailability: 'Flexible',
+      agreedToPolicy: true,
+      applicationStatus: 'approved',
+    },
+    overrideAccess: true,
+  })) as Record<string, any>
+
+  const oneYearIso = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
+  const shouldWaive = waiveRegistrationFee === true || teacherCategory === 'skill_based'
+
+  return (payload as any).create({
+    collection: 'teacher-profiles',
+    data: {
+      name: displayName.slice(0, 200),
+      phoneNumber: phone.slice(0, 20),
+      email: email || undefined,
+      primarySubject,
+      qualification: 'Admin / Staff Faculty',
+      classLevel: teacherCategory === 'skill_based' ? `${skillTrack} Skill Courses` : 'Classes 1–10',
+      teachingLocality: 'Patna',
+      preferredAvailability: 'Flexible',
+      teacherEnquiry: enquiry.id,
+      user: targetUser.id,
+      approvalStatus: 'approved',
+      approvedBy: adminId,
+      approvedAt: new Date().toISOString(),
+      teacherCategory,
+      ...(teacherCategory === 'skill_based'
+        ? {
+            skillTrack,
+            skills: skillsList,
+            assignedSkillCourseIds: assignedIds ?? [],
+          }
+        : {}),
+      registrationFee: shouldWaive
+        ? {
+            status: 'waived',
+            amount: 0,
+            currency: 'INR',
+            year: '2026–2027',
+            paymentDate:
+              teacherCategory === 'skill_based' ? 'Not Applicable' : 'Waived (Admin-Teacher)',
+            transactionRef:
+              teacherCategory === 'skill_based' ? 'SKILL-TEACHER-WAIVED' : 'ADMIN-WAIVED',
+            recoveryMode: 'none',
+            deductedAmount: 0,
+            expiresAt: oneYearIso,
+            isTestModePayment: false,
+          }
+        : undefined,
+    },
+    overrideAccess: true,
+  })
+}

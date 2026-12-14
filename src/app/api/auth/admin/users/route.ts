@@ -3,6 +3,7 @@ import { getPayload } from 'payload'
 import config from '@/payload.config'
 
 import { extractRoles, getClientIP, isSuperAdminRole, rateLimit, SUPPORTED_ROLES } from '@/lib/auth'
+import { syncAdminTeacherProfile, type AdminTeacherConfigInput } from '@/services/skillTeacherService'
 
 /**
  * GET /api/auth/admin/users
@@ -52,6 +53,32 @@ export async function GET(request: Request): Promise<Response> {
       sort: '-createdAt',
     })
 
+    const userIds = usersResult.docs.map((d: any) => d.id)
+    const profileMap = new Map<string, any>()
+    if (userIds.length > 0) {
+      const profilesRes = await (payload as any).find({
+        collection: 'teacher-profiles',
+        where: { user: { in: userIds } },
+        limit: userIds.length,
+        depth: 0,
+        overrideAccess: true,
+      })
+      for (const p of profilesRes.docs || []) {
+        const uid = typeof p.user === 'object' && p.user ? p.user.id : p.user
+        if (uid != null) {
+          profileMap.set(String(uid), {
+            id: p.id,
+            teacherCategory: p.teacherCategory || 'normal',
+            skillTrack: p.skillTrack || 'IT',
+            skills: Array.isArray(p.skills) ? p.skills : [],
+            assignedSkillCourseIds: Array.isArray(p.assignedSkillCourseIds)
+              ? p.assignedSkillCourseIds
+              : [],
+          })
+        }
+      }
+    }
+
     const mappedUsers = usersResult.docs.map((doc: any) => ({
       id: doc.id,
       email: doc.email,
@@ -61,6 +88,7 @@ export async function GET(request: Request): Promise<Response> {
       fullName: doc.fullName || null,
       phone: doc.phone || null,
       status: doc.status,
+      teacherProfile: profileMap.get(String(doc.id)) || null,
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,
     }))
@@ -100,14 +128,23 @@ export async function POST(request: Request): Promise<Response> {
       return Response.json({ error: 'Super admin access required.' }, { status: 403 })
     }
 
-    let body: { email?: string; password?: string; role?: string; roles?: string[]; contentClasses?: string[]; status?: string }
+    let body: {
+      email?: string
+      password?: string
+      role?: string
+      roles?: string[]
+      contentClasses?: string[]
+      status?: string
+      waiveRegistrationFee?: boolean
+      teacherConfig?: AdminTeacherConfigInput
+    }
     try {
       body = await request.json()
     } catch {
       return Response.json({ error: 'Invalid request body.' }, { status: 400 })
     }
 
-    const { email, password, role, roles, contentClasses, status } = body
+    const { email, password, role, roles, contentClasses, status, waiveRegistrationFee, teacherConfig } = body
 
     if (!email || typeof email !== 'string') {
       return Response.json({ error: 'Email is required.' }, { status: 400 })
@@ -154,15 +191,39 @@ export async function POST(request: Request): Promise<Response> {
       },
     })
 
+    const createdRoles = extractRoles(newUser.roles, newUser.role)
+    let teacherProfileSummary: Record<string, unknown> | null = null
+    if (createdRoles.includes('teacher') && teacherConfig) {
+      const synced = await syncAdminTeacherProfile(
+        payload,
+        newUser,
+        u.id,
+        teacherConfig,
+        waiveRegistrationFee,
+      )
+      if (synced) {
+        teacherProfileSummary = {
+          id: synced.id,
+          teacherCategory: synced.teacherCategory || 'normal',
+          skillTrack: synced.skillTrack || 'IT',
+          skills: Array.isArray(synced.skills) ? synced.skills : [],
+          assignedSkillCourseIds: Array.isArray(synced.assignedSkillCourseIds)
+            ? synced.assignedSkillCourseIds
+            : [],
+        }
+      }
+    }
+
     return Response.json({
       message: 'User created successfully.',
       user: {
         id: newUser.id,
         email: newUser.email,
         role: newUser.role,
-        roles: newUser.roles || [newUser.role],
+        roles: createdRoles,
         contentClasses: Array.isArray(newUser.contentClasses) ? newUser.contentClasses : [],
         status: newUser.status,
+        teacherProfile: teacherProfileSummary,
         createdAt: newUser.createdAt,
       },
     }, { status: 201 })

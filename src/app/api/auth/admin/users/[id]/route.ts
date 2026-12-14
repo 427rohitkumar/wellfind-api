@@ -3,6 +3,7 @@ import { getPayload } from 'payload'
 import config from '@/payload.config'
 
 import { extractRoles, isSuperAdminRole, SUPPORTED_ROLES } from '@/lib/auth'
+import { syncAdminTeacherProfile, type AdminTeacherConfigInput } from '@/services/skillTeacherService'
 
 /**
  * PATCH /api/auth/admin/users/:id
@@ -56,6 +57,7 @@ export async function PATCH(
       contentClasses?: string[]
       status?: string
       waiveRegistrationFee?: boolean
+      teacherConfig?: AdminTeacherConfigInput
     }
     try {
       body = await request.json()
@@ -63,7 +65,7 @@ export async function PATCH(
       return Response.json({ error: 'Invalid request body.' }, { status: 400 })
     }
 
-    const { email, role, roles, contentClasses, status, waiveRegistrationFee } = body
+    const { email, role, roles, contentClasses, status, waiveRegistrationFee, teacherConfig } = body
 
     const validRoles: readonly string[] = SUPPORTED_ROLES
     const validStatuses = ['active', 'blocked', 'suspended']
@@ -163,7 +165,27 @@ export async function PATCH(
     const updatedUser = updated as any
     const updatedRoles = extractRoles(updatedUser.roles, updatedUser.role)
 
-    if (waiveRegistrationFee === true && updatedRoles.includes('teacher')) {
+    let teacherProfileSummary: Record<string, unknown> | null = null
+    if (updatedRoles.includes('teacher') && teacherConfig) {
+      const synced = await syncAdminTeacherProfile(
+        payload,
+        updatedUser,
+        u.id,
+        teacherConfig,
+        waiveRegistrationFee,
+      )
+      if (synced) {
+        teacherProfileSummary = {
+          id: synced.id,
+          teacherCategory: synced.teacherCategory || 'normal',
+          skillTrack: synced.skillTrack || 'IT',
+          skills: Array.isArray(synced.skills) ? synced.skills : [],
+          assignedSkillCourseIds: Array.isArray(synced.assignedSkillCourseIds)
+            ? synced.assignedSkillCourseIds
+            : [],
+        }
+      }
+    } else if (waiveRegistrationFee === true && updatedRoles.includes('teacher')) {
       const profiles = await payload.find({
         collection: 'teacher-profiles',
         where: { user: { equals: targetUserId } },
@@ -208,6 +230,7 @@ export async function PATCH(
         role: updatedUser.role,
         roles: updatedRoles,
         status: updatedUser.status,
+        teacherProfile: teacherProfileSummary,
         updatedAt: updatedUser.updatedAt,
       },
     })
