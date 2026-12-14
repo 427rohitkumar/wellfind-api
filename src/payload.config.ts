@@ -31,6 +31,7 @@ import { SkillCourses } from './collections/SkillCourses'
 import { CourseEnrollments } from './collections/CourseEnrollments'
 import { CourseCertificates } from './collections/CourseCertificates'
 import { CourseReviews } from './collections/CourseReviews'
+import { StudentLearningSessions } from './collections/StudentLearningSessions'
 import { CertificateSettings } from './globals/CertificateSettings'
 import { StudyMaterials } from './collections/StudyMaterials'
 import { TeachingSessions } from './collections/TeachingSessions'
@@ -134,6 +135,7 @@ export default buildConfig({
     CourseEnrollments,
     CourseCertificates,
     CourseReviews,
+    StudentLearningSessions,
     StudyMaterials,
     TeachingSessions,
     TeacherFeedbacks,

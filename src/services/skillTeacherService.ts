@@ -2,7 +2,7 @@ import type { Payload } from 'payload'
 import type { AuthUserRecord } from '@/lib/api'
 import { getMailConfig } from '@/lib/mail/config'
 import { generateTemporaryPassword, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from '@/lib/passwords'
-import { isValidEmail } from '@/lib/studentValidation'
+import { isValidEmail, isValidPhoneNumber, normalizePhoneNumber } from '@/lib/studentValidation'
 import { sendTemplatedEmail } from '@/services/mailService'
 import { ServiceError } from '@/services/studentService'
 import { findTeacherProfileForUser } from '@/services/teacherAllocationService'
@@ -456,7 +456,8 @@ export async function syncAdminTeacherProfile(
   const displayName =
     String(targetUser.fullName || '').trim() ||
     (email ? email.split('@')[0] : `Faculty #${targetUser.id}`)
-  const phone = String(targetUser.phone || '').trim() || '0000000000'
+  const rawPhone = normalizePhoneNumber(String(targetUser.phone || '').trim())
+  const phone = isValidPhoneNumber(rawPhone) ? rawPhone : '9000000000'
   const primarySubject =
     skillsList.length > 0
       ? skillsList.join(', ').slice(0, 200)
