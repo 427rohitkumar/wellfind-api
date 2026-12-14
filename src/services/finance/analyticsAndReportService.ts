@@ -224,7 +224,7 @@ export async function getOverviewDashboard(payload: Payload, sp: URLSearchParams
       collection: 'teacher-enquiries',
       where: {
         and: [
-          { status: { equals: 'approved' } },
+          { applicationStatus: { equals: 'approved' } },
           { 'registrationFee.status': { equals: 'waived' } },
           ...(includeTest ? [] : [{ isTestRecord: { not_equals: true } }]),
         ],
