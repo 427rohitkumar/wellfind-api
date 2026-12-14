@@ -177,9 +177,14 @@ export async function approveCertificate(
   if (existing) return { certificate: serializeCertificate(existing), alreadyIssued: true }
 
   const course = typeof enrollment.course === 'object' ? (enrollment.course as Doc | null) : null
-  const eligibility = checkEligibility(enrollment, course)
-  if (!eligibility.eligible) {
-    throw new ServiceError(`Not eligible for a certificate. ${eligibility.reasons.join(' ')}`, 422)
+  if (!course || course.certificateIncluded === false) {
+    throw new ServiceError('This course does not include a certificate.', 422)
+  }
+  if (enrollment.paymentStatus !== 'paid') {
+    throw new ServiceError('Payment is not confirmed for this enrollment.', 422)
+  }
+  if (enrollment.status === 'cancelled') {
+    throw new ServiceError('Cannot issue a certificate for a cancelled enrollment.', 422)
   }
 
   const studentName = String(input.studentName || enrollment.studentName || '').replace(/\s+/g, ' ').trim()
@@ -207,7 +212,7 @@ export async function approveCertificate(
         student: relId(enrollment.student),
         studentName,
         courseName: String(course!.title),
-        completionDate: enrollment.completedAt,
+        completionDate: enrollment.completedAt || new Date().toISOString(),
         issueDate: new Date().toISOString(),
         ...settings,
         verificationUrl: `${publicWebBaseUrl}/verify/${certificateId}`,

@@ -57,9 +57,12 @@ export async function POST(request: Request): Promise<Response> {
       return apiSuccess(await uploadStudyAudio(auth.payload, auth.user, formData), 'Audio uploaded.', 201)
     }
 
-    if (purpose === 'study-player') {
-      const actor = await resolveStudyActor(request)
-      if (!actor.ok) return actor.response
+    if (purpose === 'study-player' || purpose === 'course-player') {
+      const hasCourseWrite = canWrite(auth.user, 'courses')
+      if (!hasCourseWrite) {
+        const actor = await resolveStudyActor(request)
+        if (!actor.ok) return actor.response
+      }
       return apiSuccess(await uploadStudyPlayer(auth.payload, auth.user, formData), 'Interactive video player uploaded.', 201)
     }
 
@@ -77,9 +80,14 @@ export async function GET(request: Request): Promise<Response> {
     const auth = await requireActiveUser(request)
     if (!auth.ok) return auth.response
     const params = new URL(request.url).searchParams
-    if (params.get('action') === 'sign' && params.get('purpose') === 'study-player') {
-      const actor = await resolveStudyActor(request)
-      if (!actor.ok) return actor.response
+    if (
+      params.get('action') === 'sign' &&
+      (params.get('purpose') === 'study-player' || params.get('purpose') === 'course-player')
+    ) {
+      if (!canWrite(auth.user, 'courses')) {
+        const actor = await resolveStudyActor(request)
+        if (!actor.ok) return actor.response
+      }
       const chunks = Number(params.get('chunks') || 1)
       return apiSuccess(
         signStudyPlayerUpload(params.get('filename') || undefined, chunks),
@@ -112,13 +120,15 @@ export async function DELETE(request: Request): Promise<Response> {
       }
     }
 
-    if (purpose !== 'study-audio' && purpose !== 'study-player') {
-      return apiError("purpose must be 'study-audio' or 'study-player'.", 400, [{ field: 'purpose', message: 'Invalid purpose.' }])
+    if (purpose !== 'study-audio' && purpose !== 'study-player' && purpose !== 'course-player') {
+      return apiError("purpose must be 'study-audio', 'study-player', or 'course-player'.", 400, [{ field: 'purpose', message: 'Invalid purpose.' }])
     }
-    const actor = await resolveStudyActor(request)
-    if (!actor.ok) return actor.response
+    if (purpose === 'study-audio' || !canWrite(auth.user, 'courses')) {
+      const actor = await resolveStudyActor(request)
+      if (!actor.ok) return actor.response
+    }
     const result =
-      purpose === 'study-player'
+      purpose === 'study-player' || purpose === 'course-player'
         ? await deleteStudyPlayer(auth.payload, url)
         : await deleteStudyAudio(auth.payload, url)
     return apiSuccess(result, 'File deleted.')
