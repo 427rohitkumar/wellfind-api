@@ -106,9 +106,9 @@ export const TeacherProfiles: CollectionConfig = {
       type: 'relationship',
       relationTo: 'teacher-enquiries',
       hasMany: false,
-      required: true,
+      required: false,
       admin: {
-        description: 'Linked originating teacher application record.',
+        description: 'Linked originating teacher application record (optional for direct/admin-enrolled teachers).',
       },
     },
     {

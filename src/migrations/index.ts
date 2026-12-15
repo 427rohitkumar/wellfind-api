@@ -35,6 +35,7 @@ import * as migration_20261214_120000_course_reviews from './20261214_120000_cou
 import * as migration_20261214_130000_course_enrollment_test_flag from './20261214_130000_course_enrollment_test_flag';
 import * as migration_20261214_140000_course_reviews_locked_docs from './20261214_140000_course_reviews_locked_docs';
 import * as migration_20261215_050000_student_learning_sessions from './20261215_050000_student_learning_sessions';
+import * as migration_20261215_060000_teacher_profiles_optional_enquiry from './20261215_060000_teacher_profiles_optional_enquiry';
 
 export const migrations = [
   {
@@ -221,5 +222,10 @@ export const migrations = [
     up: migration_20261215_050000_student_learning_sessions.up,
     down: migration_20261215_050000_student_learning_sessions.down,
     name: '20261215_050000_student_learning_sessions',
+  },
+  {
+    up: migration_20261215_060000_teacher_profiles_optional_enquiry.up,
+    down: migration_20261215_060000_teacher_profiles_optional_enquiry.down,
+    name: '20261215_060000_teacher_profiles_optional_enquiry',
   },
 ];

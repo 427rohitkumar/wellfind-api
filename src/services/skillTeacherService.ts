@@ -451,7 +451,7 @@ export async function syncAdminTeacherProfile(
     return updated
   }
 
-  // Create a minimal approved TeacherEnquiry + TeacherProfile so required schema fields are satisfied
+  // Direct TeacherProfile creation (no teacher-enquiries record created for admin/staff users)
   const email = String(targetUser.email || '').trim().toLowerCase()
   const displayName =
     String(targetUser.fullName || '').trim() ||
@@ -465,24 +465,6 @@ export async function syncAdminTeacherProfile(
         ? 'Skill-Based Instruction'
         : 'General Tuition'
 
-  const enquiry = (await (payload as any).create({
-    collection: 'teacher-enquiries',
-    data: {
-      fullName: displayName.slice(0, 200),
-      mobileNumber: phone.slice(0, 20),
-      email: email || undefined,
-      highestQualification: 'Admin / Staff Faculty',
-      teachingExperience: '1+ years',
-      primarySubject,
-      classLevel: teacherCategory === 'skill_based' ? 'Skill Courses' : 'Classes 1–10',
-      teachingLocality: 'Patna',
-      preferredAvailability: 'Flexible',
-      agreedToPolicy: true,
-      applicationStatus: 'approved',
-    },
-    overrideAccess: true,
-  })) as Record<string, any>
-
   const oneYearIso = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
   const shouldWaive = waiveRegistrationFee === true || teacherCategory === 'skill_based'
 
@@ -490,14 +472,13 @@ export async function syncAdminTeacherProfile(
     collection: 'teacher-profiles',
     data: {
       name: displayName.slice(0, 200),
-      phoneNumber: phone.slice(0, 20),
+      mobile: phone.slice(0, 20),
       email: email || undefined,
       primarySubject,
       qualification: 'Admin / Staff Faculty',
-      classLevel: teacherCategory === 'skill_based' ? `${skillTrack} Skill Courses` : 'Classes 1–10',
-      teachingLocality: 'Patna',
-      preferredAvailability: 'Flexible',
-      teacherEnquiry: enquiry.id,
+      classLevels: teacherCategory === 'skill_based' ? `${skillTrack} Skill Courses` : 'Classes 1–10',
+      locality: 'Patna',
+      availability: 'Flexible',
       user: targetUser.id,
       approvalStatus: 'approved',
       approvedBy: adminId,
