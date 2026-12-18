@@ -14,9 +14,47 @@ import {
 export const APPLICATION_STEPS = ['under_review', 'shortlisted', 'payment', 'approved'] as const
 
 const PAYMENT_STATUSES = ['shortlisted', 'evaluation_completed']
+const LOCATION_ELIGIBLE_STATUSES = ['shortlisted', 'evaluation_completed', 'approved']
 export const REGISTRATION_FEE_INR = 1000
 
 export const teacherPaymentMethods = ['upi', 'bank_transfer', 'other'] as const
+
+export function hasLockedBaseLocation(enquiry: Record<string, any>): boolean {
+  const loc = (enquiry.baseLocation ?? {}) as Record<string, any>
+  return (
+    Boolean(loc.locked) &&
+    typeof loc.latitude === 'number' &&
+    Number.isFinite(loc.latitude) &&
+    typeof loc.longitude === 'number' &&
+    Number.isFinite(loc.longitude)
+  )
+}
+
+function serializeBaseLocation(enquiry: Record<string, any>) {
+  const status = String(enquiry.applicationStatus || 'new')
+  const loc = (enquiry.baseLocation ?? {}) as Record<string, any>
+  const updateReq = (loc.updateRequest ?? {}) as Record<string, any>
+  const reqStatus = String(updateReq.status || 'none')
+  const isSet = hasLockedBaseLocation(enquiry)
+  const eligible = LOCATION_ELIGIBLE_STATUSES.includes(status)
+  return {
+    isSet,
+    canEdit: eligible && (!loc.locked || reqStatus === 'approved'),
+    latitude: typeof loc.latitude === 'number' ? loc.latitude : null,
+    longitude: typeof loc.longitude === 'number' ? loc.longitude : null,
+    address: loc.address ?? null,
+    serviceRadiusKm: typeof loc.serviceRadiusKm === 'number' ? loc.serviceRadiusKm : null,
+    locked: Boolean(loc.locked),
+    capturedAt: loc.capturedAt ?? null,
+    updateRequest: {
+      status: reqStatus,
+      reason: updateReq.reason ?? null,
+      requestedAt: updateReq.requestedAt ?? null,
+      reviewedAt: updateReq.reviewedAt ?? null,
+      adminNote: updateReq.adminNote ?? null,
+    },
+  }
+}
 
 /** Finds the application belonging to a logged-in teacher (by login link, or via their profile). */
 export async function findOwnApplication(
@@ -170,10 +208,13 @@ export async function serializeOwnApplication(payload: Payload, enquiry: Record<
       online: gatewayInfo(),
       renewal: registrationState(enquiry).canRenew,
       canPay:
-        (PAYMENT_STATUSES.includes(status) && (feeStatus === 'pending' || feeStatus === 'submitted')) ||
+        (PAYMENT_STATUSES.includes(status) &&
+          hasLockedBaseLocation(enquiry) &&
+          (feeStatus === 'pending' || feeStatus === 'submitted')) ||
         registrationState(enquiry).canRenew,
       instructions: paymentInstructions(),
     },
+    baseLocation: serializeBaseLocation(enquiry),
     documents: {
       // Documents are a separate part from the registration payment: they can be added or replaced at any stage.
       canUpload: true,
@@ -273,6 +314,13 @@ export async function submitOwnPayment(
       { field: 'applicationStatus', message: 'Application is not shortlisted yet.' },
     ])
   }
+  if (!hasLockedBaseLocation(enquiry)) {
+    throw new ServiceError(
+      'Please set and lock your current base location before submitting the registration payment.',
+      409,
+      [{ field: 'baseLocation', message: 'Base location is required before payment.' }],
+    )
+  }
   if (feeStatus === 'paid' || feeStatus === 'waived') {
     throw new ServiceError('The registration fee is already settled.', 409)
   }
@@ -313,4 +361,214 @@ export async function submitOwnPayment(
     overrideAccess: true,
   })
   return serializeOwnApplication(payload, fresh)
+}
+
+/**
+ * Captures and locks the teacher's current base location + service radius.
+ * Allowed once shortlisted (or later) when unlocked or when an update request is approved.
+ */
+export async function saveOwnBaseLocation(
+  payload: Payload,
+  user: AuthUserRecord,
+  body: Record<string, unknown>,
+) {
+  const enquiry = await findOwnApplication(payload, user)
+  const status = String(enquiry.applicationStatus || 'new')
+  if (!LOCATION_ELIGIBLE_STATUSES.includes(status)) {
+    throw new ServiceError('Location setup opens once your application is shortlisted.', 409, [
+      { field: 'applicationStatus', message: 'Application is not shortlisted yet.' },
+    ])
+  }
+
+  const loc = (enquiry.baseLocation ?? {}) as Record<string, any>
+  const updateReq = (loc.updateRequest ?? {}) as Record<string, any>
+  if (loc.locked && updateReq.status !== 'approved') {
+    throw new ServiceError(
+      'Your location is locked. Please submit an update request with a reason for admin approval.',
+      409,
+      [{ field: 'baseLocation', message: 'Location is locked.' }],
+    )
+  }
+
+  const lat = Number(body.latitude)
+  const lng = Number(body.longitude)
+  const radius = Number(body.serviceRadiusKm)
+  const address = typeof body.address === 'string' ? body.address.trim() : ''
+
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+    throw new ServiceError('Valid latitude (-90 to 90) is required.', 400, [
+      { field: 'latitude', message: 'Invalid latitude.' },
+    ])
+  }
+  if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+    throw new ServiceError('Valid longitude (-180 to 180) is required.', 400, [
+      { field: 'longitude', message: 'Invalid longitude.' },
+    ])
+  }
+  if (!Number.isFinite(radius) || radius < 1 || radius > 50) {
+    throw new ServiceError('Service radius must be between 1 and 50 km.', 400, [
+      { field: 'serviceRadiusKm', message: 'Choose a radius between 1 and 50 km.' },
+    ])
+  }
+  if (address.length > 500) {
+    throw new ServiceError('Address/landmark must be 500 characters or fewer.', 400, [
+      { field: 'address', message: 'Address is too long.' },
+    ])
+  }
+
+  const nowIso = new Date().toISOString()
+  await (payload as any).update({
+    collection: 'teacher-enquiries',
+    id: enquiry.id,
+    data: {
+      baseLocation: {
+        ...loc,
+        latitude: Number(lat.toFixed(6)),
+        longitude: Number(lng.toFixed(6)),
+        address: address || null,
+        serviceRadiusKm: Math.round(radius),
+        locked: true,
+        capturedAt: nowIso,
+        updateRequest: {
+          ...updateReq,
+          status: 'none',
+        },
+      },
+    },
+    overrideAccess: true,
+  })
+
+  // Keep linked TeacherProfile in sync when an approved teacher updates their location.
+  const profileId = extractRelationId(enquiry.teacherProfile)
+  if (profileId) {
+    await (payload as any)
+      .update({
+        collection: 'teacher-profiles',
+        id: profileId,
+        data: {
+          latitude: Number(lat.toFixed(6)),
+          longitude: Number(lng.toFixed(6)),
+          locationAddress: address || null,
+          serviceRadiusKm: Math.round(radius),
+        },
+        overrideAccess: true,
+      })
+      .catch(() => undefined)
+  }
+
+  const fresh = await (payload as any).findByID({
+    collection: 'teacher-enquiries',
+    id: enquiry.id,
+    depth: 1,
+    overrideAccess: true,
+  })
+  return serializeOwnApplication(payload, fresh)
+}
+
+/** Submits a teacher request (with reason) to unlock and update their locked base location. */
+export async function requestOwnLocationUpdate(
+  payload: Payload,
+  user: AuthUserRecord,
+  body: Record<string, unknown>,
+) {
+  const enquiry = await findOwnApplication(payload, user)
+  const loc = (enquiry.baseLocation ?? {}) as Record<string, any>
+  const updateReq = (loc.updateRequest ?? {}) as Record<string, any>
+
+  if (!loc.locked) {
+    throw new ServiceError('Your location is already unlocked — you can save it directly.', 409)
+  }
+  if (updateReq.status === 'pending') {
+    throw new ServiceError('A location update request is already pending admin approval.', 409)
+  }
+  if (updateReq.status === 'approved') {
+    throw new ServiceError('Your update request is already approved — you can update your location now.', 409)
+  }
+
+  const reason = typeof body.reason === 'string' ? body.reason.trim() : ''
+  if (reason.length < 10 || reason.length > 1000) {
+    throw new ServiceError('Please provide a clear reason (10–1000 characters).', 400, [
+      { field: 'reason', message: 'Reason must be 10–1000 characters.' },
+    ])
+  }
+
+  await (payload as any).update({
+    collection: 'teacher-enquiries',
+    id: enquiry.id,
+    data: {
+      baseLocation: {
+        ...loc,
+        updateRequest: {
+          status: 'pending',
+          reason,
+          requestedAt: new Date().toISOString(),
+          reviewedAt: null,
+          reviewedBy: null,
+          adminNote: null,
+        },
+      },
+    },
+    overrideAccess: true,
+  })
+
+  const fresh = await (payload as any).findByID({
+    collection: 'teacher-enquiries',
+    id: enquiry.id,
+    depth: 1,
+    overrideAccess: true,
+  })
+  return serializeOwnApplication(payload, fresh)
+}
+
+/** Admin approves or rejects a teacher's pending location update request. */
+export async function reviewLocationUpdateRequest(
+  payload: Payload,
+  enquiryId: number,
+  adminUser: AuthUserRecord,
+  body: Record<string, unknown>,
+) {
+  const decision = String(body.decision || '').trim()
+  if (decision !== 'approved' && decision !== 'rejected') {
+    throw new ServiceError("Decision must be 'approved' or 'rejected'.", 400, [
+      { field: 'decision', message: "Use 'approved' or 'rejected'." },
+    ])
+  }
+  const adminNote = typeof body.adminNote === 'string' ? body.adminNote.trim().slice(0, 500) : ''
+
+  const enquiry = (await (payload as any).findByID({
+    collection: 'teacher-enquiries',
+    id: enquiryId,
+    depth: 0,
+    disableErrors: true,
+    overrideAccess: true,
+  })) as Record<string, any> | null
+  if (!enquiry) {
+    throw new ServiceError('Teacher application not found.', 404)
+  }
+
+  const loc = (enquiry.baseLocation ?? {}) as Record<string, any>
+  const updateReq = (loc.updateRequest ?? {}) as Record<string, any>
+  if (updateReq.status !== 'pending') {
+    throw new ServiceError('No pending location update request for this teacher.', 409)
+  }
+
+  const updated = await (payload as any).update({
+    collection: 'teacher-enquiries',
+    id: enquiryId,
+    data: {
+      baseLocation: {
+        ...loc,
+        locked: decision === 'approved' ? false : Boolean(loc.locked),
+        updateRequest: {
+          ...updateReq,
+          status: decision,
+          reviewedAt: new Date().toISOString(),
+          reviewedBy: adminUser.id,
+          adminNote: adminNote || null,
+        },
+      },
+    },
+    overrideAccess: true,
+  })
+  return updated
 }

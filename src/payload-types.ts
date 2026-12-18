@@ -85,6 +85,8 @@ export interface Config {
     'skill-courses': SkillCourse;
     'course-enrollments': CourseEnrollment;
     'course-certificates': CourseCertificate;
+    'course-reviews': CourseReview;
+    'student-learning-sessions': StudentLearningSession;
     'study-materials': StudyMaterial;
     'teaching-sessions': TeachingSession;
     'teacher-feedbacks': TeacherFeedback;
@@ -136,6 +138,8 @@ export interface Config {
     'skill-courses': SkillCoursesSelect<false> | SkillCoursesSelect<true>;
     'course-enrollments': CourseEnrollmentsSelect<false> | CourseEnrollmentsSelect<true>;
     'course-certificates': CourseCertificatesSelect<false> | CourseCertificatesSelect<true>;
+    'course-reviews': CourseReviewsSelect<false> | CourseReviewsSelect<true>;
+    'student-learning-sessions': StudentLearningSessionsSelect<false> | StudentLearningSessionsSelect<true>;
     'study-materials': StudyMaterialsSelect<false> | StudyMaterialsSelect<true>;
     'teaching-sessions': TeachingSessionsSelect<false> | TeachingSessionsSelect<true>;
     'teacher-feedbacks': TeacherFeedbacksSelect<false> | TeacherFeedbacksSelect<true>;
@@ -979,6 +983,8 @@ export interface CourseEnrollment {
   completedAt?: string | null;
   certificateRejectedAt?: string | null;
   certificateRejectionReason?: string | null;
+  reviewToken?: string | null;
+  isTestRecord?: boolean | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -1027,6 +1033,40 @@ export interface CourseCertificate {
   height?: number | null;
   focalX?: number | null;
   focalY?: number | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "course-reviews".
+ */
+export interface CourseReview {
+  id: number;
+  course: number | SkillCourse;
+  enrollment: number | CourseEnrollment;
+  studentName: string;
+  rating: number;
+  comment: string;
+  verifiedVia?: ('course_page' | 'review_link') | null;
+  status?: ('published' | 'hidden') | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "student-learning-sessions".
+ */
+export interface StudentLearningSession {
+  id: number;
+  student: number | User;
+  course?: (number | null) | SkillCourse;
+  enrollment?: (number | null) | CourseEnrollment;
+  lessonId?: string | null;
+  sessionDate: string;
+  startedAt: string;
+  lastActiveAt: string;
+  durationSeconds?: number | null;
+  startHourIst?: number | null;
+  updatedAt: string;
+  createdAt: string;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -1309,13 +1349,17 @@ export interface TeacherProfile {
   experienceYears?: number | null;
   classLevels?: string | null;
   locality?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  locationAddress?: string | null;
+  serviceRadiusKm?: number | null;
   availability?: string | null;
   about?: string | null;
   applicantNotes?: string | null;
   /**
-   * Linked originating teacher application record.
+   * Linked originating teacher application record (optional for direct/admin-enrolled teachers).
    */
-  teacherEnquiry: number | TeacherEnquiry;
+  teacherEnquiry?: (number | null) | TeacherEnquiry;
   /**
    * Teacher login account linked at approval (role assigned server-side).
    */
@@ -1433,6 +1477,25 @@ export interface TeacherEnquiry {
    * Area where the teacher can take classes.
    */
   teachingLocality: string;
+  /**
+   * Teacher-captured current GPS coordinates and service radius. Locked after confirmation; updates require an approved request.
+   */
+  baseLocation?: {
+    latitude?: number | null;
+    longitude?: number | null;
+    address?: string | null;
+    serviceRadiusKm?: number | null;
+    locked?: boolean | null;
+    capturedAt?: string | null;
+    updateRequest?: {
+      status?: ('none' | 'pending' | 'approved' | 'rejected') | null;
+      reason?: string | null;
+      requestedAt?: string | null;
+      reviewedAt?: string | null;
+      reviewedBy?: (number | null) | User;
+      adminNote?: string | null;
+    };
+  };
   /**
    * Preferred days/times for classes.
    */
@@ -2367,6 +2430,14 @@ export interface PayloadLockedDocument {
         value: number | CourseCertificate;
       } | null)
     | ({
+        relationTo: 'course-reviews';
+        value: number | CourseReview;
+      } | null)
+    | ({
+        relationTo: 'student-learning-sessions';
+        value: number | StudentLearningSession;
+      } | null)
+    | ({
         relationTo: 'study-materials';
         value: number | StudyMaterial;
       } | null)
@@ -3029,6 +3100,8 @@ export interface CourseEnrollmentsSelect<T extends boolean = true> {
   completedAt?: T;
   certificateRejectedAt?: T;
   certificateRejectionReason?: T;
+  reviewToken?: T;
+  isTestRecord?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -3068,6 +3141,38 @@ export interface CourseCertificatesSelect<T extends boolean = true> {
   height?: T;
   focalX?: T;
   focalY?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "course-reviews_select".
+ */
+export interface CourseReviewsSelect<T extends boolean = true> {
+  course?: T;
+  enrollment?: T;
+  studentName?: T;
+  rating?: T;
+  comment?: T;
+  verifiedVia?: T;
+  status?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "student-learning-sessions_select".
+ */
+export interface StudentLearningSessionsSelect<T extends boolean = true> {
+  student?: T;
+  course?: T;
+  enrollment?: T;
+  lessonId?: T;
+  sessionDate?: T;
+  startedAt?: T;
+  lastActiveAt?: T;
+  durationSeconds?: T;
+  startHourIst?: T;
+  updatedAt?: T;
+  createdAt?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -3323,6 +3428,26 @@ export interface TeacherEnquiriesSelect<T extends boolean = true> {
   primarySubject?: T;
   classLevel?: T;
   teachingLocality?: T;
+  baseLocation?:
+    | T
+    | {
+        latitude?: T;
+        longitude?: T;
+        address?: T;
+        serviceRadiusKm?: T;
+        locked?: T;
+        capturedAt?: T;
+        updateRequest?:
+          | T
+          | {
+              status?: T;
+              reason?: T;
+              requestedAt?: T;
+              reviewedAt?: T;
+              reviewedBy?: T;
+              adminNote?: T;
+            };
+      };
   preferredAvailability?: T;
   additionalNotes?: T;
   agreedToPolicy?: T;
@@ -3532,6 +3657,10 @@ export interface TeacherProfilesSelect<T extends boolean = true> {
   experienceYears?: T;
   classLevels?: T;
   locality?: T;
+  latitude?: T;
+  longitude?: T;
+  locationAddress?: T;
+  serviceRadiusKm?: T;
   availability?: T;
   about?: T;
   applicantNotes?: T;

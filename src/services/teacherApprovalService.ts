@@ -3,6 +3,7 @@ import { commitTransaction, initTransaction, killTransaction, type Payload } fro
 import { isUniqueConstraintError, type AuthUserRecord } from '@/lib/api'
 import { extractRelationId, isValidEmail } from '@/lib/studentValidation'
 import { ServiceError } from '@/services/studentService'
+import { hasLockedBaseLocation } from '@/services/teacherApplicationService'
 
 export const teacherAccountStatuses = ['active', 'inactive', 'suspended'] as const
 export type TeacherAccountStatus = (typeof teacherAccountStatuses)[number]
@@ -144,6 +145,13 @@ export async function approveTeacherEnquiry(
           'The registration fee must be marked paid or skipped before approval.',
           409,
           [{ field: 'registrationFee', message: 'Registration fee is still pending.' }],
+        )
+      }
+      if (!hasLockedBaseLocation(enquiry)) {
+        throw new ServiceError(
+          'Teacher must set and lock their current base location before approval.',
+          409,
+          [{ field: 'baseLocation', message: 'Base location is required before approval.' }],
         )
       }
 

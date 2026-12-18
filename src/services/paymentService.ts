@@ -14,7 +14,7 @@ import {
 } from '@/lib/razorpay'
 import { extractRelationId } from '@/lib/studentValidation'
 import { ServiceError } from '@/services/studentService'
-import { findOwnApplication } from '@/services/teacherApplicationService'
+import { findOwnApplication, hasLockedBaseLocation } from '@/services/teacherApplicationService'
 import { serializePayment } from '@/services/paymentQueries'
 import { nextExpiry, registrationState } from '@/services/registrationRenewal'
 import { handleRazorpayPayoutWebhook } from '@/services/payoutService'
@@ -200,6 +200,12 @@ export async function createRegistrationOrder(payload: Payload, user: AuthUserRe
   if (!renewal.canRenew) {
     if (!PAYABLE_STATUSES.includes(status)) {
       throw new ServiceError('Payment opens once your application is shortlisted.', 409)
+    }
+    if (!hasLockedBaseLocation(enquiry)) {
+      throw new ServiceError(
+        'Please set and lock your current base location before proceeding with payment.',
+        409,
+      )
     }
     if (fee.status === 'paid' || fee.status === 'waived') {
       throw new ServiceError(

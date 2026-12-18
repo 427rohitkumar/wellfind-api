@@ -244,6 +244,47 @@ export const TeacherEnquiries: CollectionConfig = {
       },
     },
     {
+      name: 'baseLocation',
+      label: 'Base location (one-time verified)',
+      type: 'group',
+      admin: {
+        description:
+          'Teacher-captured current GPS coordinates and service radius. Locked after confirmation; updates require an approved request.',
+      },
+      fields: [
+        { name: 'latitude', label: 'Latitude', type: 'number', min: -90, max: 90 },
+        { name: 'longitude', label: 'Longitude', type: 'number', min: -180, max: 180 },
+        { name: 'address', label: 'Captured address / landmark', type: 'text', maxLength: 500 },
+        { name: 'serviceRadiusKm', label: 'Service radius (km)', type: 'number', min: 1, max: 50 },
+        { name: 'locked', label: 'Location locked', type: 'checkbox', defaultValue: false },
+        { name: 'capturedAt', label: 'Captured at', type: 'date' },
+        {
+          name: 'updateRequest',
+          label: 'Location update request',
+          type: 'group',
+          fields: [
+            {
+              name: 'status',
+              label: 'Request status',
+              type: 'select',
+              options: [
+                { label: 'None', value: 'none' },
+                { label: 'Pending', value: 'pending' },
+                { label: 'Approved', value: 'approved' },
+                { label: 'Rejected', value: 'rejected' },
+              ],
+              defaultValue: 'none',
+            },
+            { name: 'reason', label: 'Reason for update', type: 'textarea', maxLength: 1000 },
+            { name: 'requestedAt', label: 'Requested at', type: 'date' },
+            { name: 'reviewedAt', label: 'Reviewed at', type: 'date' },
+            { name: 'reviewedBy', label: 'Reviewed by', type: 'relationship', relationTo: 'users' },
+            { name: 'adminNote', label: 'Admin note', type: 'textarea', maxLength: 500 },
+          ],
+        },
+      ],
+    },
+    {
       name: 'preferredAvailability',
       label: 'Preferred availability',
       type: 'text',
@@ -1007,6 +1048,10 @@ export async function syncApprovedTeacherProfile(
       experienceYears: expYears,
       classLevels: doc.classLevel || 'All Levels',
       locality: doc.teachingLocality || 'Not specified',
+      latitude: typeof doc.baseLocation?.latitude === 'number' ? doc.baseLocation.latitude : null,
+      longitude: typeof doc.baseLocation?.longitude === 'number' ? doc.baseLocation.longitude : null,
+      locationAddress: doc.baseLocation?.address || null,
+      serviceRadiusKm: typeof doc.baseLocation?.serviceRadiusKm === 'number' ? doc.baseLocation.serviceRadiusKm : null,
       availability: doc.preferredAvailability || 'Flexible',
       applicantNotes: doc.additionalNotes || null,
       teacherEnquiry: doc.id,

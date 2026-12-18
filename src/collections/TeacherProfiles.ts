@@ -83,6 +83,33 @@ export const TeacherProfiles: CollectionConfig = {
       maxLength: 200,
     },
     {
+      name: 'latitude',
+      label: 'Base Latitude',
+      type: 'number',
+      min: -90,
+      max: 90,
+    },
+    {
+      name: 'longitude',
+      label: 'Base Longitude',
+      type: 'number',
+      min: -180,
+      max: 180,
+    },
+    {
+      name: 'locationAddress',
+      label: 'Base Address / Landmark',
+      type: 'text',
+      maxLength: 500,
+    },
+    {
+      name: 'serviceRadiusKm',
+      label: 'Service Radius (km)',
+      type: 'number',
+      min: 1,
+      max: 50,
+    },
+    {
       name: 'availability',
       label: 'Availability',
       type: 'text',
