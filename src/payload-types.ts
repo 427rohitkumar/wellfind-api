@@ -2091,6 +2091,7 @@ export interface DemoRequest {
   smartTrackingActivatedAt?: string | null;
   smartTrackingRequestedBy?: ('none' | 'teacher' | 'parent') | null;
   smartTrackingRequestedAt?: string | null;
+  leaderboardOptIn?: boolean | null;
   preferredSlot?: string | null;
   parentNote?: string | null;
   teacherNote?: string | null;
@@ -4044,6 +4045,7 @@ export interface DemoRequestsSelect<T extends boolean = true> {
   smartTrackingActivatedAt?: T;
   smartTrackingRequestedBy?: T;
   smartTrackingRequestedAt?: T;
+  leaderboardOptIn?: T;
   preferredSlot?: T;
   parentNote?: T;
   teacherNote?: T;
