@@ -228,6 +228,29 @@ export const Users: CollectionConfig = {
     },
     // OTP password-reset fields (hashed, never plaintext)
     {
+      name: 'mpinHash',
+      type: 'text',
+      admin: {
+        hidden: true,
+      },
+    },
+    {
+      name: 'googleId',
+      type: 'text',
+      index: true,
+      admin: {
+        hidden: true,
+      },
+    },
+    {
+      name: 'authProvider',
+      type: 'select',
+      options: ['phone', 'email', 'google'],
+      admin: {
+        hidden: true,
+      },
+    },
+    {
       name: 'otpHash',
       type: 'text',
       admin: {

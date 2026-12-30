@@ -469,6 +469,42 @@ export const StudentEnquiries: CollectionConfig = {
           'Mandatory reason when closing or reopening an enquiry. Forwarded to the audit log and reset.',
       },
     },
+    {
+      name: 'board',
+      label: 'School board',
+      type: 'text',
+      maxLength: 60,
+    },
+    {
+      name: 'lookingFor',
+      label: 'Looking for',
+      type: 'select',
+      options: ['child', 'self'],
+      defaultValue: 'child',
+    },
+    {
+      name: 'latitude',
+      label: 'Latitude',
+      type: 'number',
+    },
+    {
+      name: 'longitude',
+      label: 'Longitude',
+      type: 'number',
+    },
+    {
+      name: 'locationAddress',
+      label: 'Location address',
+      type: 'text',
+      maxLength: 250,
+    },
+    {
+      name: 'parentUser',
+      label: 'Parent / Student user',
+      type: 'relationship',
+      relationTo: 'users',
+      index: true,
+    },
   ],
   timestamps: true,
   hooks: {

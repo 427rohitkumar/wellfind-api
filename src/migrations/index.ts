@@ -36,6 +36,12 @@ import * as migration_20261214_130000_course_enrollment_test_flag from './202612
 import * as migration_20261214_140000_course_reviews_locked_docs from './20261214_140000_course_reviews_locked_docs';
 import * as migration_20261215_050000_student_learning_sessions from './20261215_050000_student_learning_sessions';
 import * as migration_20261215_060000_teacher_profiles_optional_enquiry from './20261215_060000_teacher_profiles_optional_enquiry';
+import * as migration_20261219_050000_self_serve_onboarding_and_map from './20261219_050000_self_serve_onboarding_and_map';
+import * as migration_20261228_235500_smart_tracking_s1_s3 from './20261228_235500_smart_tracking_s1_s3';
+import * as migration_20261229_005500_smart_tracking_entitlement from './20261229_005500_smart_tracking_entitlement';
+import * as migration_20261229_015000_demo_days_trial from './20261229_015000_demo_days_trial';
+import * as migration_20261229_170000_tracking_mode_and_proration from './20261229_170000_tracking_mode_and_proration';
+import * as migration_20261229_172000_demo_dates_completed from './20261229_172000_demo_dates_completed';
 
 export const migrations = [
   {
@@ -227,5 +233,35 @@ export const migrations = [
     up: migration_20261215_060000_teacher_profiles_optional_enquiry.up,
     down: migration_20261215_060000_teacher_profiles_optional_enquiry.down,
     name: '20261215_060000_teacher_profiles_optional_enquiry',
+  },
+  {
+    up: migration_20261219_050000_self_serve_onboarding_and_map.up,
+    down: migration_20261219_050000_self_serve_onboarding_and_map.down,
+    name: '20261219_050000_self_serve_onboarding_and_map',
+  },
+  {
+    up: migration_20261228_235500_smart_tracking_s1_s3.up,
+    down: migration_20261228_235500_smart_tracking_s1_s3.down,
+    name: '20261228_235500_smart_tracking_s1_s3',
+  },
+  {
+    up: migration_20261229_005500_smart_tracking_entitlement.up,
+    down: migration_20261229_005500_smart_tracking_entitlement.down,
+    name: '20261229_005500_smart_tracking_entitlement',
+  },
+  {
+    up: migration_20261229_015000_demo_days_trial.up,
+    down: migration_20261229_015000_demo_days_trial.down,
+    name: '20261229_015000_demo_days_trial',
+  },
+  {
+    up: migration_20261229_170000_tracking_mode_and_proration.up,
+    down: migration_20261229_170000_tracking_mode_and_proration.down,
+    name: '20261229_170000_tracking_mode_and_proration',
+  },
+  {
+    up: migration_20261229_172000_demo_dates_completed.up,
+    down: migration_20261229_172000_demo_dates_completed.down,
+    name: '20261229_172000_demo_dates_completed',
   },
 ];

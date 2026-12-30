@@ -104,6 +104,12 @@ export interface Config {
     'teacher-allocations': TeacherAllocation;
     'enquiry-audit-log': EnquiryAuditLog;
     'teacher-profiles': TeacherProfile;
+    'demo-requests': DemoRequest;
+    'tuition-daily-sessions': TuitionDailySession;
+    'tuition-syllabus-items': TuitionSyllabusItem;
+    'tuition-tests': TuitionTest;
+    'tuition-fee-payments': TuitionFeePayment;
+    'tuition-schedule-requests': TuitionScheduleRequest;
     'email-logs': EmailLog;
     payments: Payment;
     'financial-accounts': FinancialAccount;
@@ -157,6 +163,12 @@ export interface Config {
     'teacher-allocations': TeacherAllocationsSelect<false> | TeacherAllocationsSelect<true>;
     'enquiry-audit-log': EnquiryAuditLogSelect<false> | EnquiryAuditLogSelect<true>;
     'teacher-profiles': TeacherProfilesSelect<false> | TeacherProfilesSelect<true>;
+    'demo-requests': DemoRequestsSelect<false> | DemoRequestsSelect<true>;
+    'tuition-daily-sessions': TuitionDailySessionsSelect<false> | TuitionDailySessionsSelect<true>;
+    'tuition-syllabus-items': TuitionSyllabusItemsSelect<false> | TuitionSyllabusItemsSelect<true>;
+    'tuition-tests': TuitionTestsSelect<false> | TuitionTestsSelect<true>;
+    'tuition-fee-payments': TuitionFeePaymentsSelect<false> | TuitionFeePaymentsSelect<true>;
+    'tuition-schedule-requests': TuitionScheduleRequestsSelect<false> | TuitionScheduleRequestsSelect<true>;
     'email-logs': EmailLogsSelect<false> | EmailLogsSelect<true>;
     payments: PaymentsSelect<false> | PaymentsSelect<true>;
     'financial-accounts': FinancialAccountsSelect<false> | FinancialAccountsSelect<true>;
@@ -289,6 +301,9 @@ export interface User {
    * Set when the account was deleted (data anonymised). Such accounts can never sign in again.
    */
   deletedAt?: string | null;
+  mpinHash?: string | null;
+  googleId?: string | null;
+  authProvider?: ('phone' | 'email' | 'google') | null;
   otpHash?: string | null;
   otpExpiresAt?: string | null;
   otpAttempts?: number | null;
@@ -465,6 +480,12 @@ export interface StudentEnquiry {
    * Mandatory reason when closing or reopening an enquiry. Forwarded to the audit log and reset.
    */
   changeReason?: string | null;
+  board?: string | null;
+  lookingFor?: ('child' | 'self') | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  locationAddress?: string | null;
+  parentUser?: (number | null) | User;
   updatedAt: string;
   createdAt: string;
 }
@@ -1384,6 +1405,35 @@ export interface TeacherProfile {
     deductedFromPayoutId?: number | null;
     isTestModePayment?: boolean | null;
   };
+  boards?: string | null;
+  expectedMonthlyFee?: string | null;
+  teachingSchedule?: ('mon_fri' | 'mon_sat' | 'mon_sun' | 'alternate') | null;
+  classFeeMatrix?:
+    | {
+        studentClass: string;
+        board: string;
+        monthlyFee: number;
+        id?: string | null;
+      }[]
+    | null;
+  saasOptIn?: boolean | null;
+  saasAddonFee?: number | null;
+  sampleVideoUrl?: string | null;
+  teachingHighlight?: string | null;
+  ratingAvg?: number | null;
+  reviewCount?: number | null;
+  attendancePercent?: number | null;
+  reviews?:
+    | {
+        parentName?: string | null;
+        rating?: number | null;
+        comment?: string | null;
+        createdAt?: string | null;
+        id?: string | null;
+      }[]
+    | null;
+  planType?: ('6_months' | '1_year') | null;
+  isLiveOnMap?: boolean | null;
   /**
    * Tag this teacher as a test/demo record so it is excluded from real finance analytics and can be cleared easily.
    */
@@ -2004,6 +2054,182 @@ export interface EnquiryAuditLog {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "demo-requests".
+ */
+export interface DemoRequest {
+  id: number;
+  parentUser: number | User;
+  requirement?: (number | null) | StudentEnquiry;
+  teacher: number | TeacherProfile;
+  teacherUser?: (number | null) | User;
+  initiatedBy: 'parent' | 'teacher';
+  status: 'pending' | 'accepted' | 'declined' | 'cancelled';
+  bookingStatus?: ('none' | 'parent_booked' | 'confirmed' | 'declined') | null;
+  parentBookedAt?: string | null;
+  confirmedAt?: string | null;
+  classStartedAt?: string | null;
+  demoDays?: number | null;
+  demoDatesCompleted?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  agreedMonthlyFee?: number | null;
+  baseMonthlyFee?: number | null;
+  parentFeeConfirmed?: boolean | null;
+  parentFeeConfirmedAt?: string | null;
+  trackingMode?: ('basic' | 'smart') | null;
+  teacherOffersSmartTracking?: boolean | null;
+  smartTrackingSwitchedAt?: string | null;
+  smartTrackingEnabled?: boolean | null;
+  smartTrackingFee?: number | null;
+  smartTrackingStatus?: ('inactive' | 'active' | 'paused') | null;
+  smartTrackingActivatedAt?: string | null;
+  smartTrackingRequestedBy?: ('none' | 'teacher' | 'parent') | null;
+  smartTrackingRequestedAt?: string | null;
+  preferredSlot?: string | null;
+  parentNote?: string | null;
+  teacherNote?: string | null;
+  respondedAt?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "tuition-daily-sessions".
+ */
+export interface TuitionDailySession {
+  id: number;
+  demoRequest: number | DemoRequest;
+  teacherUser: number | User;
+  parentUser: number | User;
+  sessionDate: string;
+  status: 'scheduled' | 'in_progress' | 'completed' | 'cancelled' | 'late';
+  checkInAt?: string | null;
+  checkInLat?: number | null;
+  checkInLng?: number | null;
+  distanceMeters?: number | null;
+  proximityVerified?: boolean | null;
+  checkOutAt?: string | null;
+  durationMinutes?: number | null;
+  isLate?: boolean | null;
+  lateMinutes?: number | null;
+  topicCovered?: string | null;
+  homeworkAssigned?: string | null;
+  focusLevel?: ('high' | 'medium' | 'needs_attention') | null;
+  teacherRemarks?: string | null;
+  homeworkDone?: boolean | null;
+  homeworkDoneAt?: string | null;
+  attachments?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "tuition-syllabus-items".
+ */
+export interface TuitionSyllabusItem {
+  id: number;
+  demoRequest: number | DemoRequest;
+  teacherUser: number | User;
+  parentUser: number | User;
+  board?: string | null;
+  studentClass?: string | null;
+  subject: string;
+  chapterTitle: string;
+  status: 'not_started' | 'in_progress' | 'completed';
+  progressPercent?: number | null;
+  position?: number | null;
+  completedAt?: string | null;
+  notes?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "tuition-tests".
+ */
+export interface TuitionTest {
+  id: number;
+  demoRequest: number | DemoRequest;
+  teacherUser: number | User;
+  parentUser: number | User;
+  title: string;
+  subject: string;
+  chapterTitle?: string | null;
+  testType: 'weekly' | 'monthly' | 'chapter' | 'mock';
+  testDate: string;
+  marksObtained: number;
+  maxMarks: number;
+  percentage: number;
+  grade: string;
+  isWeakTopic?: boolean | null;
+  teacherRemarks?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "tuition-fee-payments".
+ */
+export interface TuitionFeePayment {
+  id: number;
+  demoRequest: number | DemoRequest;
+  teacherUser: number | User;
+  parentUser: number | User;
+  monthKey: string;
+  confirmedClasses?: number | null;
+  expectedClasses?: number | null;
+  agreedMonthlyFee?: number | null;
+  amountDue?: number | null;
+  amountPaid: number;
+  paymentMethod: 'cash' | 'upi' | 'bank' | 'online';
+  status: 'pending' | 'partial' | 'paid';
+  receiptNumber?: string | null;
+  referenceNote?: string | null;
+  paidAt?: string | null;
+  markedByRole: 'teacher' | 'parent';
+  parentConfirmed?: boolean | null;
+  parentConfirmedAt?: string | null;
+  teacherConfirmed?: boolean | null;
+  teacherConfirmedAt?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "tuition-schedule-requests".
+ */
+export interface TuitionScheduleRequest {
+  id: number;
+  demoRequest: number | DemoRequest;
+  requestedBy: number | User;
+  requestedByRole: 'teacher' | 'parent';
+  requestType: 'leave' | 'reschedule' | 'extra_class';
+  originalDate?: string | null;
+  requestedDate: string;
+  requestedSlot?: string | null;
+  reason: string;
+  status: 'pending' | 'approved' | 'rejected';
+  responseNote?: string | null;
+  respondedAt?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "email-logs".
  */
 export interface EmailLog {
@@ -2506,6 +2732,30 @@ export interface PayloadLockedDocument {
         value: number | TeacherProfile;
       } | null)
     | ({
+        relationTo: 'demo-requests';
+        value: number | DemoRequest;
+      } | null)
+    | ({
+        relationTo: 'tuition-daily-sessions';
+        value: number | TuitionDailySession;
+      } | null)
+    | ({
+        relationTo: 'tuition-syllabus-items';
+        value: number | TuitionSyllabusItem;
+      } | null)
+    | ({
+        relationTo: 'tuition-tests';
+        value: number | TuitionTest;
+      } | null)
+    | ({
+        relationTo: 'tuition-fee-payments';
+        value: number | TuitionFeePayment;
+      } | null)
+    | ({
+        relationTo: 'tuition-schedule-requests';
+        value: number | TuitionScheduleRequest;
+      } | null)
+    | ({
         relationTo: 'email-logs';
         value: number | EmailLog;
       } | null)
@@ -2597,6 +2847,9 @@ export interface UsersSelect<T extends boolean = true> {
   avatar?: T;
   status?: T;
   deletedAt?: T;
+  mpinHash?: T;
+  googleId?: T;
+  authProvider?: T;
   otpHash?: T;
   otpExpiresAt?: T;
   otpAttempts?: T;
@@ -2704,6 +2957,12 @@ export interface StudentEnquiriesSelect<T extends boolean = true> {
   testSkipped?: T;
   testSkippedAt?: T;
   changeReason?: T;
+  board?: T;
+  lookingFor?: T;
+  latitude?: T;
+  longitude?: T;
+  locationAddress?: T;
+  parentUser?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -3688,6 +3947,35 @@ export interface TeacherProfilesSelect<T extends boolean = true> {
         deductedFromPayoutId?: T;
         isTestModePayment?: T;
       };
+  boards?: T;
+  expectedMonthlyFee?: T;
+  teachingSchedule?: T;
+  classFeeMatrix?:
+    | T
+    | {
+        studentClass?: T;
+        board?: T;
+        monthlyFee?: T;
+        id?: T;
+      };
+  saasOptIn?: T;
+  saasAddonFee?: T;
+  sampleVideoUrl?: T;
+  teachingHighlight?: T;
+  ratingAvg?: T;
+  reviewCount?: T;
+  attendancePercent?: T;
+  reviews?:
+    | T
+    | {
+        parentName?: T;
+        rating?: T;
+        comment?: T;
+        createdAt?: T;
+        id?: T;
+      };
+  planType?: T;
+  isLiveOnMap?: T;
   isTestRecord?: T;
   kyc?:
     | T
@@ -3718,6 +4006,160 @@ export interface TeacherProfilesSelect<T extends boolean = true> {
   skillTrack?: T;
   skills?: T;
   assignedSkillCourseIds?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "demo-requests_select".
+ */
+export interface DemoRequestsSelect<T extends boolean = true> {
+  parentUser?: T;
+  requirement?: T;
+  teacher?: T;
+  teacherUser?: T;
+  initiatedBy?: T;
+  status?: T;
+  bookingStatus?: T;
+  parentBookedAt?: T;
+  confirmedAt?: T;
+  classStartedAt?: T;
+  demoDays?: T;
+  demoDatesCompleted?: T;
+  agreedMonthlyFee?: T;
+  baseMonthlyFee?: T;
+  parentFeeConfirmed?: T;
+  parentFeeConfirmedAt?: T;
+  trackingMode?: T;
+  teacherOffersSmartTracking?: T;
+  smartTrackingSwitchedAt?: T;
+  smartTrackingEnabled?: T;
+  smartTrackingFee?: T;
+  smartTrackingStatus?: T;
+  smartTrackingActivatedAt?: T;
+  smartTrackingRequestedBy?: T;
+  smartTrackingRequestedAt?: T;
+  preferredSlot?: T;
+  parentNote?: T;
+  teacherNote?: T;
+  respondedAt?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "tuition-daily-sessions_select".
+ */
+export interface TuitionDailySessionsSelect<T extends boolean = true> {
+  demoRequest?: T;
+  teacherUser?: T;
+  parentUser?: T;
+  sessionDate?: T;
+  status?: T;
+  checkInAt?: T;
+  checkInLat?: T;
+  checkInLng?: T;
+  distanceMeters?: T;
+  proximityVerified?: T;
+  checkOutAt?: T;
+  durationMinutes?: T;
+  isLate?: T;
+  lateMinutes?: T;
+  topicCovered?: T;
+  homeworkAssigned?: T;
+  focusLevel?: T;
+  teacherRemarks?: T;
+  homeworkDone?: T;
+  homeworkDoneAt?: T;
+  attachments?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "tuition-syllabus-items_select".
+ */
+export interface TuitionSyllabusItemsSelect<T extends boolean = true> {
+  demoRequest?: T;
+  teacherUser?: T;
+  parentUser?: T;
+  board?: T;
+  studentClass?: T;
+  subject?: T;
+  chapterTitle?: T;
+  status?: T;
+  progressPercent?: T;
+  position?: T;
+  completedAt?: T;
+  notes?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "tuition-tests_select".
+ */
+export interface TuitionTestsSelect<T extends boolean = true> {
+  demoRequest?: T;
+  teacherUser?: T;
+  parentUser?: T;
+  title?: T;
+  subject?: T;
+  chapterTitle?: T;
+  testType?: T;
+  testDate?: T;
+  marksObtained?: T;
+  maxMarks?: T;
+  percentage?: T;
+  grade?: T;
+  isWeakTopic?: T;
+  teacherRemarks?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "tuition-fee-payments_select".
+ */
+export interface TuitionFeePaymentsSelect<T extends boolean = true> {
+  demoRequest?: T;
+  teacherUser?: T;
+  parentUser?: T;
+  monthKey?: T;
+  confirmedClasses?: T;
+  expectedClasses?: T;
+  agreedMonthlyFee?: T;
+  amountDue?: T;
+  amountPaid?: T;
+  paymentMethod?: T;
+  status?: T;
+  receiptNumber?: T;
+  referenceNote?: T;
+  paidAt?: T;
+  markedByRole?: T;
+  parentConfirmed?: T;
+  parentConfirmedAt?: T;
+  teacherConfirmed?: T;
+  teacherConfirmedAt?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "tuition-schedule-requests_select".
+ */
+export interface TuitionScheduleRequestsSelect<T extends boolean = true> {
+  demoRequest?: T;
+  requestedBy?: T;
+  requestedByRole?: T;
+  requestType?: T;
+  originalDate?: T;
+  requestedDate?: T;
+  requestedSlot?: T;
+  reason?: T;
+  status?: T;
+  responseNote?: T;
+  respondedAt?: T;
   updatedAt?: T;
   createdAt?: T;
 }

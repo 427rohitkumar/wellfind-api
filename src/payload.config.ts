@@ -49,6 +49,12 @@ import { TeacherEvaluations } from './collections/TeacherEvaluations'
 import { TeacherMatches } from './collections/TeacherMatches'
 import { TeacherAllocations } from './collections/TeacherAllocations'
 import { TeacherProfiles } from './collections/TeacherProfiles'
+import { DemoRequests } from './collections/DemoRequests'
+import { TuitionDailySessions } from './collections/TuitionDailySessions'
+import { TuitionSyllabusItems } from './collections/TuitionSyllabusItems'
+import { TuitionTests } from './collections/TuitionTests'
+import { TuitionFeePayments } from './collections/TuitionFeePayments'
+import { TuitionScheduleRequests } from './collections/TuitionScheduleRequests'
 import { EnquiryAuditLog } from './collections/EnquiryAuditLog'
 import { TeacherEvaluationConfig } from './globals/TeacherEvaluationConfig'
 import { FinancialSettings } from './globals/FinancialSettings'
@@ -153,6 +159,12 @@ export default buildConfig({
     TeacherAllocations,
     EnquiryAuditLog,
     TeacherProfiles,
+    DemoRequests,
+    TuitionDailySessions,
+    TuitionSyllabusItems,
+    TuitionTests,
+    TuitionFeePayments,
+    TuitionScheduleRequests,
     EmailLogs,
     Payments,
     FinancialAccounts,
