@@ -45,6 +45,7 @@ import * as migration_20261229_015000_demo_days_trial from './20261229_015000_de
 import * as migration_20261229_170000_tracking_mode_and_proration from './20261229_170000_tracking_mode_and_proration';
 import * as migration_20261229_172000_demo_dates_completed from './20261229_172000_demo_dates_completed';
 import * as migration_20261230_183000_users_auth_columns_fix from './20261230_183000_users_auth_columns_fix';
+import * as migration_20261230_185500_teacher_location_and_reviews from './20261230_185500_teacher_location_and_reviews';
 
 export const migrations = [
   {
@@ -281,5 +282,10 @@ export const migrations = [
     up: migration_20261230_183000_users_auth_columns_fix.up,
     down: migration_20261230_183000_users_auth_columns_fix.down,
     name: '20261230_183000_users_auth_columns_fix',
+  },
+  {
+    up: migration_20261230_185500_teacher_location_and_reviews.up,
+    down: migration_20261230_185500_teacher_location_and_reviews.down,
+    name: '20261230_185500_teacher_location_and_reviews',
   },
 ];
