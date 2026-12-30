@@ -37,11 +37,14 @@ import * as migration_20261214_140000_course_reviews_locked_docs from './2026121
 import * as migration_20261215_050000_student_learning_sessions from './20261215_050000_student_learning_sessions';
 import * as migration_20261215_060000_teacher_profiles_optional_enquiry from './20261215_060000_teacher_profiles_optional_enquiry';
 import * as migration_20261219_050000_self_serve_onboarding_and_map from './20261219_050000_self_serve_onboarding_and_map';
+import * as migration_20261228_153000_demo_request_initiated_by from './20261228_153000_demo_request_initiated_by';
+import * as migration_20261228_154000_demo_request_fee_confirm from './20261228_154000_demo_request_fee_confirm';
 import * as migration_20261228_235500_smart_tracking_s1_s3 from './20261228_235500_smart_tracking_s1_s3';
 import * as migration_20261229_005500_smart_tracking_entitlement from './20261229_005500_smart_tracking_entitlement';
 import * as migration_20261229_015000_demo_days_trial from './20261229_015000_demo_days_trial';
 import * as migration_20261229_170000_tracking_mode_and_proration from './20261229_170000_tracking_mode_and_proration';
 import * as migration_20261229_172000_demo_dates_completed from './20261229_172000_demo_dates_completed';
+import * as migration_20261230_183000_users_auth_columns_fix from './20261230_183000_users_auth_columns_fix';
 
 export const migrations = [
   {
@@ -240,6 +243,16 @@ export const migrations = [
     name: '20261219_050000_self_serve_onboarding_and_map',
   },
   {
+    up: migration_20261228_153000_demo_request_initiated_by.up,
+    down: migration_20261228_153000_demo_request_initiated_by.down,
+    name: '20261228_153000_demo_request_initiated_by',
+  },
+  {
+    up: migration_20261228_154000_demo_request_fee_confirm.up,
+    down: migration_20261228_154000_demo_request_fee_confirm.down,
+    name: '20261228_154000_demo_request_fee_confirm',
+  },
+  {
     up: migration_20261228_235500_smart_tracking_s1_s3.up,
     down: migration_20261228_235500_smart_tracking_s1_s3.down,
     name: '20261228_235500_smart_tracking_s1_s3',
@@ -263,5 +276,10 @@ export const migrations = [
     up: migration_20261229_172000_demo_dates_completed.up,
     down: migration_20261229_172000_demo_dates_completed.down,
     name: '20261229_172000_demo_dates_completed',
+  },
+  {
+    up: migration_20261230_183000_users_auth_columns_fix.up,
+    down: migration_20261230_183000_users_auth_columns_fix.down,
+    name: '20261230_183000_users_auth_columns_fix',
   },
 ];
