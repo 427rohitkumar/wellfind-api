@@ -76,8 +76,8 @@ export const ROLE_DEFINITIONS: Record<StaffRole, { label: string; summary: strin
   },
   content_manager: {
     label: 'Content Manager',
-    summary: 'Academic Content Manager: creates & organizes class-wise and board-wise study materials, notes, and learning resources. Dedicated content studio.',
-    grants: { dashboard: 'write', study_materials: 'write' },
+    summary: 'Academic Content Manager: creates & organizes class-wise and board-wise study materials, notes, question papers, and learning resources. Dedicated content studio.',
+    grants: { dashboard: 'write', study_materials: 'write', question_papers: 'write' },
   },
   operations_manager: {
     label: 'Operations Manager',

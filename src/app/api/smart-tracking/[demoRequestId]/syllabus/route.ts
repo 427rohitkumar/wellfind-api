@@ -91,15 +91,14 @@ export async function PATCH(
 
     const gate = await requireSmartTrackingActiveAsync(payload, access.data)
     if (gate) return gate
-    if (access.data.role !== 'teacher' && access.data.role !== 'admin') {
-      return Response.json({ error: 'Only the tutor can update syllabus progress.' }, { status: 403 })
-    }
 
     const body = (await request.json().catch(() => ({}))) as {
       itemId?: number
       status?: 'not_started' | 'in_progress' | 'completed'
       progressPercent?: number
       notes?: string
+      teacherChecked?: boolean
+      studentChecked?: boolean
     }
     if (!body.itemId) return Response.json({ error: 'itemId is required.' }, { status: 400 })
 
@@ -110,9 +109,37 @@ export async function PATCH(
       return Response.json({ error: 'Chapter not found.' }, { status: 404 })
     }
 
-    const status = ['not_started', 'in_progress', 'completed'].includes(String(body.status))
-      ? body.status!
-      : existing.status
+    const role = access.data.role
+    const nowIso = new Date().toISOString()
+
+    // Parent / Student can ONLY toggle their own mutual revision tick (`studentChecked`)
+    if (role === 'parent') {
+      if (typeof body.studentChecked !== 'boolean') {
+        return Response.json({ error: 'Students can only update their own check mark.' }, { status: 403 })
+      }
+      const updated = await (payload as any).update({
+        collection: 'tuition-syllabus-items',
+        id: Number(body.itemId),
+        data: {
+          studentChecked: body.studentChecked,
+          studentCheckedAt: body.studentChecked ? nowIso : null,
+        },
+        overrideAccess: true,
+      })
+      return Response.json({ message: body.studentChecked ? 'Marked as revised!' : 'Unmarked.', item: updated })
+    }
+
+    if (role !== 'teacher' && role !== 'admin') {
+      return Response.json({ error: 'Not allowed to update syllabus progress.' }, { status: 403 })
+    }
+
+    const hasTeacherTick = typeof body.teacherChecked === 'boolean'
+    const status = hasTeacherTick
+      ? (body.teacherChecked ? 'completed' : 'not_started')
+      : (['not_started', 'in_progress', 'completed'].includes(String(body.status))
+          ? body.status!
+          : existing.status)
+    const teacherChecked = hasTeacherTick ? body.teacherChecked! : status === 'completed'
     const progressPercent = status === 'completed'
       ? 100
       : status === 'not_started'
@@ -125,7 +152,9 @@ export async function PATCH(
       data: {
         status,
         progressPercent,
-        completedAt: status === 'completed' ? new Date().toISOString() : null,
+        teacherChecked,
+        teacherCheckedAt: teacherChecked ? (existing.teacherCheckedAt || nowIso) : null,
+        completedAt: status === 'completed' ? nowIso : null,
         ...(body.notes !== undefined ? { notes: String(body.notes).slice(0, 500) } : {}),
       },
       overrideAccess: true,

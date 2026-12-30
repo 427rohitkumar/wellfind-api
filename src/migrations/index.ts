@@ -47,6 +47,8 @@ import * as migration_20261229_172000_demo_dates_completed from './20261229_1720
 import * as migration_20261230_183000_users_auth_columns_fix from './20261230_183000_users_auth_columns_fix';
 import * as migration_20261230_185500_teacher_location_and_reviews from './20261230_185500_teacher_location_and_reviews';
 import * as migration_20261230_192000_demo_requests_booking_cols from './20261230_192000_demo_requests_booking_cols';
+import * as migration_20261231_021500_smart_tracking_voice_and_mutual_check from './20261231_021500_smart_tracking_voice_and_mutual_check';
+import * as migration_20261231_042500_demo_requests_leaderboard_opt_in from './20261231_042500_demo_requests_leaderboard_opt_in';
 
 export const migrations = [
   {
@@ -293,5 +295,15 @@ export const migrations = [
     up: migration_20261230_192000_demo_requests_booking_cols.up,
     down: migration_20261230_192000_demo_requests_booking_cols.down,
     name: '20261230_192000_demo_requests_booking_cols',
+  },
+  {
+    up: migration_20261231_021500_smart_tracking_voice_and_mutual_check.up,
+    down: migration_20261231_021500_smart_tracking_voice_and_mutual_check.down,
+    name: '20261231_021500_smart_tracking_voice_and_mutual_check',
+  },
+  {
+    up: migration_20261231_042500_demo_requests_leaderboard_opt_in.up,
+    down: migration_20261231_042500_demo_requests_leaderboard_opt_in.down,
+    name: '20261231_042500_demo_requests_leaderboard_opt_in',
   },
 ];

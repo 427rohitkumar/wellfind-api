@@ -2124,6 +2124,7 @@ export interface TuitionDailySession {
   teacherRemarks?: string | null;
   homeworkDone?: boolean | null;
   homeworkDoneAt?: string | null;
+  voiceSummaryUrl?: string | null;
   attachments?:
     | {
         [k: string]: unknown;
@@ -2152,6 +2153,10 @@ export interface TuitionSyllabusItem {
   status: 'not_started' | 'in_progress' | 'completed';
   progressPercent?: number | null;
   position?: number | null;
+  teacherChecked?: boolean | null;
+  teacherCheckedAt?: string | null;
+  studentChecked?: boolean | null;
+  studentCheckedAt?: string | null;
   completedAt?: string | null;
   notes?: string | null;
   updatedAt: string;
@@ -4071,6 +4076,7 @@ export interface TuitionDailySessionsSelect<T extends boolean = true> {
   teacherRemarks?: T;
   homeworkDone?: T;
   homeworkDoneAt?: T;
+  voiceSummaryUrl?: T;
   attachments?: T;
   updatedAt?: T;
   createdAt?: T;
@@ -4090,6 +4096,10 @@ export interface TuitionSyllabusItemsSelect<T extends boolean = true> {
   status?: T;
   progressPercent?: T;
   position?: T;
+  teacherChecked?: T;
+  teacherCheckedAt?: T;
+  studentChecked?: T;
+  studentCheckedAt?: T;
   completedAt?: T;
   notes?: T;
   updatedAt?: T;

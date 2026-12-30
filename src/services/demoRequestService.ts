@@ -118,3 +118,151 @@ export function formatDemoRequestForTeacher(doc: any, teacherProfile: any) {
     createdAt: doc.createdAt,
   }
 }
+
+export const DAILY_DEMO_REQUEST_LIMIT = 5
+export const DAILY_INCOMING_PARENT_LIMIT = 5
+export const REREQUEST_COOLDOWN_MS = 48 * 60 * 60 * 1000
+
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000
+
+function getIstStartOfTodayIso(nowMs = Date.now()): string {
+  const istNow = new Date(nowMs + IST_OFFSET_MS)
+  const istMidnightUtcMs =
+    Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate()) - IST_OFFSET_MS
+  return new Date(istMidnightUtcMs).toISOString()
+}
+
+function formatRemainingWait(ms: number): string {
+  const totalMin = Math.max(1, Math.ceil(ms / 60_000))
+  const hours = Math.floor(totalMin / 60)
+  const mins = totalMin % 60
+  if (hours <= 0) return `${mins}m`
+  if (mins === 0) return `${hours}h`
+  return `${hours}h ${mins}m`
+}
+
+export type RateLimitCheckResult =
+  | { ok: true; remainingToday: number }
+  | {
+      ok: false
+      status: 429
+      code: 'COOLDOWN_48H' | 'DAILY_LIMIT' | 'PARENT_INBOX_FULL'
+      error: string
+      retryAfterSeconds: number
+    }
+
+/**
+ * Enforces demo-request rate limits server-side:
+ * 1) 48-hour cooldown before re-requesting the same teacher/student pair (including after cancel/decline).
+ * 2) Maximum 5 outgoing requests per IST calendar day per sender (teacher or parent/student).
+ * 3) Maximum 5 total incoming teacher requests per IST calendar day per parent/student (across all teachers).
+ */
+export async function checkDemoRequestRateLimit(
+  payload: any,
+  input: {
+    senderRole: 'teacher' | 'parent'
+    teacherId: number
+    parentUserId: number
+  },
+): Promise<RateLimitCheckResult> {
+  const nowMs = Date.now()
+  const targetLabel = input.senderRole === 'teacher' ? 'student/parent' : 'teacher'
+
+  // 1) Check 48-hour cooldown for this exact pair (most recent closed/declined/cancelled request)
+  const lastPairRes = await payload.find({
+    collection: 'demo-requests',
+    where: {
+      and: [
+        { teacher: { equals: input.teacherId } },
+        { parentUser: { equals: input.parentUserId } },
+        { status: { in: ['declined', 'cancelled'] } },
+      ],
+    },
+    sort: '-updatedAt',
+    limit: 1,
+    depth: 0,
+    overrideAccess: true,
+  })
+
+  const lastPair = lastPairRes?.docs?.[0]
+  if (lastPair) {
+    const refIso = lastPair.updatedAt || lastPair.createdAt
+    const refMs = refIso ? new Date(refIso).getTime() : 0
+    const elapsed = nowMs - refMs
+    if (refMs > 0 && elapsed < REREQUEST_COOLDOWN_MS) {
+      const remainingMs = REREQUEST_COOLDOWN_MS - elapsed
+      return {
+        ok: false,
+        status: 429,
+        code: 'COOLDOWN_48H',
+        error: `Please wait ${formatRemainingWait(remainingMs)} before sending another request to this ${targetLabel} (48-hour cooldown).`,
+        retryAfterSeconds: Math.ceil(remainingMs / 1000),
+      }
+    }
+  }
+
+  // 2) Check daily outgoing limit (5 requests per IST day)
+  const todayStartIso = getIstStartOfTodayIso(nowMs)
+  const senderWhere = input.senderRole === 'teacher'
+    ? [
+        { teacher: { equals: input.teacherId } },
+        { initiatedBy: { equals: 'teacher' } },
+      ]
+    : [
+        { parentUser: { equals: input.parentUserId } },
+        { initiatedBy: { not_equals: 'teacher' } },
+      ]
+
+  const todayCountRes = await payload.count({
+    collection: 'demo-requests',
+    where: {
+      and: [
+        ...senderWhere,
+        { createdAt: { greater_than_equal: todayStartIso } },
+      ],
+    },
+    overrideAccess: true,
+  })
+
+  const sentToday = Number(todayCountRes?.totalDocs ?? 0)
+  if (sentToday >= DAILY_DEMO_REQUEST_LIMIT) {
+    const nextMidnightMs = new Date(todayStartIso).getTime() + 24 * 60 * 60 * 1000
+    const retryAfterSeconds = Math.max(60, Math.ceil((nextMidnightMs - nowMs) / 1000))
+    return {
+      ok: false,
+      status: 429,
+      code: 'DAILY_LIMIT',
+      error: `Daily limit reached: You can send up to ${DAILY_DEMO_REQUEST_LIMIT} requests per day. Please try again tomorrow.`,
+      retryAfterSeconds,
+    }
+  }
+
+  // 3) Check parent/student inbound daily cap (max 5 total teacher requests per IST day across ALL teachers)
+  if (input.senderRole === 'teacher') {
+    const receivedCountRes = await payload.count({
+      collection: 'demo-requests',
+      where: {
+        and: [
+          { parentUser: { equals: input.parentUserId } },
+          { initiatedBy: { equals: 'teacher' } },
+          { createdAt: { greater_than_equal: todayStartIso } },
+        ],
+      },
+      overrideAccess: true,
+    })
+    const receivedToday = Number(receivedCountRes?.totalDocs ?? 0)
+    if (receivedToday >= DAILY_INCOMING_PARENT_LIMIT) {
+      const nextMidnightMs = new Date(todayStartIso).getTime() + 24 * 60 * 60 * 1000
+      const retryAfterSeconds = Math.max(60, Math.ceil((nextMidnightMs - nowMs) / 1000))
+      return {
+        ok: false,
+        status: 429,
+        code: 'PARENT_INBOX_FULL',
+        error: `This parent/student's daily request limit is full (${DAILY_INCOMING_PARENT_LIMIT}/${DAILY_INCOMING_PARENT_LIMIT} received today). Please try again tomorrow.`,
+        retryAfterSeconds,
+      }
+    }
+  }
+
+  return { ok: true, remainingToday: DAILY_DEMO_REQUEST_LIMIT - sentToday - 1 }
+}

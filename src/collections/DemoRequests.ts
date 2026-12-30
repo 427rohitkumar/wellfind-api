@@ -76,6 +76,7 @@ export const DemoRequests: CollectionConfig = {
       defaultValue: 'none',
     },
     { name: 'smartTrackingRequestedAt', type: 'date' },
+    { name: 'leaderboardOptIn', type: 'checkbox', defaultValue: false, index: true },
     { name: 'preferredSlot', type: 'text', maxLength: 120 },
     { name: 'parentNote', type: 'textarea', maxLength: 1000 },
     { name: 'teacherNote', type: 'textarea', maxLength: 1000 },

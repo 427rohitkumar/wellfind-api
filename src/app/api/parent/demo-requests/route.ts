@@ -1,7 +1,7 @@
 import { getPayload } from 'payload'
 import config from '@/payload.config'
 import { extractRoles } from '@/lib/auth'
-import { computeTeacherFeeBreakdown } from '@/services/demoRequestService'
+import { checkDemoRequestRateLimit, computeTeacherFeeBreakdown } from '@/services/demoRequestService'
 import { notifyUsers } from '@/services/notificationService'
 
 export async function OPTIONS(): Promise<Response> {
@@ -148,6 +148,18 @@ export async function POST(request: Request): Promise<Response> {
       })
     }
 
+    const rateCheck = await checkDemoRequestRateLimit(payload, {
+      senderRole: 'parent',
+      teacherId: teacher.id,
+      parentUserId: user.id,
+    })
+    if (!rateCheck.ok) {
+      return Response.json(
+        { error: rateCheck.error, code: rateCheck.code },
+        { status: rateCheck.status, headers: { 'Retry-After': String(rateCheck.retryAfterSeconds) } },
+      )
+    }
+
     const reqRes = await (payload as any).find({
       collection: 'student-enquiries',
       where: { parentUser: { equals: user.id } },
@@ -172,6 +184,7 @@ export async function POST(request: Request): Promise<Response> {
         requirement: reqDoc?.id ?? undefined,
         teacher: teacher.id,
         teacherUser: teacherUserId,
+        initiatedBy: 'parent',
         status: 'pending',
         trackingMode,
         smartTrackingFee: addonFee,

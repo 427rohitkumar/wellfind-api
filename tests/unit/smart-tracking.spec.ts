@@ -129,9 +129,9 @@ describe('Smart Tracking Service (S1–S3)', () => {
     // Default Basic student
     const basic = computeSmartTrackingEntitlement({}, { saasOptIn: false })
     expect(basic.enabled).toBe(false)
-    expect(basic.status).toBe('inactive')
+    expect(basic.status).toBe('normal_study')
     expect(basic.monthlyAddonFee).toBe(200)
-    expect(basic.source).toBe('none')
+    expect(basic.source).toBe('normal_study')
 
     // Explicitly active per student
     const active = computeSmartTrackingEntitlement(
@@ -141,10 +141,10 @@ describe('Smart Tracking Service (S1–S3)', () => {
     expect(active.enabled).toBe(true)
     expect(active.source).toBe('student')
 
-    // Teacher global opt-in fallback
-    const optedIn = computeSmartTrackingEntitlement({}, { saasOptIn: true, saasAddonFee: 200 })
+    // Explicit smart mode on student with teacher global opt-in enabled
+    const optedIn = computeSmartTrackingEntitlement({ trackingMode: 'smart' }, { saasOptIn: true, saasAddonFee: 200 })
     expect(optedIn.enabled).toBe(true)
-    expect(optedIn.source).toBe('teacher_optin')
+    expect(optedIn.source).toBe('student')
 
     // Explicit per-student pause overrides teacher opt-in
     const paused = computeSmartTrackingEntitlement(
@@ -167,7 +167,7 @@ describe('Smart Tracking Service (S1–S3)', () => {
     expect(jan31.cycleStartDate).toBe('2027-01-31')
     expect(jan31.nextDueDate).toBe('2027-02-28')
 
-    // Unpaid online cycle locks Smart Tracking even if teacher opted into SaaS
+    // Unpaid online cycle stays in normal_study until Smart Tracking is paid/activated
     const unpaid = computeSmartTrackingEntitlement(
       { classStartedAt: '2026-12-29T00:00:00Z', agreedMonthlyFee: 3700 },
       { saasOptIn: true },
@@ -175,7 +175,7 @@ describe('Smart Tracking Service (S1–S3)', () => {
       new Date('2026-12-29T12:00:00Z'),
     )
     expect(unpaid.enabled).toBe(false)
-    expect(unpaid.status).toBe('payment_required')
+    expect(unpaid.status).toBe('normal_study')
     expect(unpaid.finalMonthlyFee).toBe(3700)
 
     // Cash payment does NOT unlock advance online tracking
@@ -187,9 +187,9 @@ describe('Smart Tracking Service (S1–S3)', () => {
     )
     expect(cashOnly.enabled).toBe(false)
 
-    // Paid online Wellfind advance payment unlocks it for this cycle
+    // Paid online Wellfind advance payment unlocks it for this cycle (in smart mode)
     const paidOnline = computeSmartTrackingEntitlement(
-      { classStartedAt: '2026-12-29T00:00:00Z', agreedMonthlyFee: 3700 },
+      { classStartedAt: '2026-12-29T00:00:00Z', agreedMonthlyFee: 3700, trackingMode: 'smart' },
       { saasOptIn: true },
       [{ status: 'paid', paymentMethod: 'online', monthKey: '2026-12', paidAt: '2026-12-29T09:00:00Z' }],
       new Date('2026-12-29T12:00:00Z'),
@@ -199,10 +199,10 @@ describe('Smart Tracking Service (S1–S3)', () => {
     expect(paidOnline.source).toBe('advance_payment')
   })
 
-  it('Owner rule: default 2-day free demo unlocks Smart Tracking for parent, locks on Day 3', () => {
-    // Day 1 of 2-day default demo -> unlocked free!
+  it('Owner rule: default 2-day free demo unlocks Smart Tracking only in smart mode', () => {
+    // Explicit smart mode + Day 1 of 2-day default demo -> unlocked free!
     const day1 = computeSmartTrackingEntitlement(
-      { confirmedAt: '2026-12-29T06:00:00Z', agreedMonthlyFee: 3500 },
+      { confirmedAt: '2026-12-29T06:00:00Z', agreedMonthlyFee: 3500, trackingMode: 'smart' },
       { saasOptIn: true },
       [],
       new Date('2026-12-29T12:00:00Z'),
@@ -215,7 +215,7 @@ describe('Smart Tracking Service (S1–S3)', () => {
 
     // Day 3 (after 2-day demo ends) -> payment required!
     const day3 = computeSmartTrackingEntitlement(
-      { confirmedAt: '2026-12-29T06:00:00Z', agreedMonthlyFee: 3500 },
+      { confirmedAt: '2026-12-29T06:00:00Z', agreedMonthlyFee: 3500, trackingMode: 'smart' },
       { saasOptIn: true },
       [],
       new Date('2026-12-31T12:00:00Z'),

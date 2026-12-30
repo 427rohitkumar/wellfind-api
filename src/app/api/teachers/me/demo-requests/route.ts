@@ -2,7 +2,7 @@ import { getPayload } from 'payload'
 import config from '@/payload.config'
 import { extractRoles } from '@/lib/auth'
 import { findTeacherProfileForUser } from '@/services/teacherPlanService'
-import { formatDemoRequestForTeacher } from '@/services/demoRequestService'
+import { checkDemoRequestRateLimit, formatDemoRequestForTeacher } from '@/services/demoRequestService'
 import { notifyUsers } from '@/services/notificationService'
 
 export async function OPTIONS(): Promise<Response> {
@@ -110,6 +110,18 @@ export async function POST(request: Request): Promise<Response> {
         message: 'A request already exists for this student requirement.',
         request: formatDemoRequestForTeacher(existing.docs[0], profile),
       })
+    }
+
+    const rateCheck = await checkDemoRequestRateLimit(payload, {
+      senderRole: 'teacher',
+      teacherId: profile.id,
+      parentUserId: Number(parentUserId),
+    })
+    if (!rateCheck.ok) {
+      return Response.json(
+        { error: rateCheck.error, code: rateCheck.code },
+        { status: rateCheck.status, headers: { 'Retry-After': String(rateCheck.retryAfterSeconds) } },
+      )
     }
 
     const teacherUserId = typeof profile.user === 'object' ? profile.user?.id : profile.user ?? user.id

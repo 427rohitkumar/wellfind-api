@@ -121,6 +121,16 @@ export async function GET(
         saasOptIn: Boolean(teacherProfile?.saasOptIn),
         classStartedAt: demoRequest.classStartedAt || null,
         hasStudentLocation: typeof requirement?.latitude === 'number' && typeof requirement?.longitude === 'number',
+        ...(role === 'teacher'
+          ? {
+              studentCoords: typeof requirement?.latitude === 'number' && typeof requirement?.longitude === 'number'
+                ? { latitude: requirement.latitude, longitude: requirement.longitude }
+                : null,
+              teacherCoords: typeof teacherProfile?.latitude === 'number' && typeof teacherProfile?.longitude === 'number'
+                ? { latitude: teacherProfile.latitude, longitude: teacherProfile.longitude }
+                : null,
+            }
+          : {}),
       },
       activeSession,
       todaySession,

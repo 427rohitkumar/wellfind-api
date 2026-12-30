@@ -33,6 +33,7 @@ export async function POST(
       homeworkAssigned?: string
       focusLevel?: 'high' | 'medium' | 'needs_attention'
       teacherRemarks?: string
+      voiceSummaryUrl?: string
       attachments?: Array<{ title?: string; url?: string; kind?: 'photo' | 'pdf' | 'note' }>
     }
 
@@ -65,6 +66,7 @@ export async function POST(
         ...(body.homeworkAssigned !== undefined ? { homeworkAssigned: String(body.homeworkAssigned).slice(0, 1500) } : {}),
         ...(validFocus ? { focusLevel: validFocus } : {}),
         ...(body.teacherRemarks !== undefined ? { teacherRemarks: String(body.teacherRemarks).slice(0, 1000) } : {}),
+        ...(body.voiceSummaryUrl ? { voiceSummaryUrl: String(body.voiceSummaryUrl).trim().slice(0, 600) } : {}),
         ...(mergedAttachments ? { attachments: mergedAttachments } : {}),
       },
       overrideAccess: true,
@@ -73,10 +75,11 @@ export async function POST(
     const tutorName = teacherProfile?.fullName || teacherProfile?.name || 'Your tutor'
     const topicPart = updated.topicCovered ? ` · Topic: ${updated.topicCovered}` : ''
     const hwPart = updated.homeworkAssigned ? ' · Homework added' : ''
+    const voicePart = updated.voiceSummaryUrl ? ' · Voice summary added' : ''
     await notifyUsers(payload, [parentUserId], {
       type: 'tuition_class_ended',
       title: `Class Ended (${durationMinutes} min)`,
-      body: `${tutorName} completed today's class${topicPart}${hwPart}.`,
+      body: `${tutorName} completed today's class${topicPart}${hwPart}${voicePart}.`,
       entityType: 'demo-requests',
       entityId: drId,
       screen: `/parent/tracking/${drId}`,

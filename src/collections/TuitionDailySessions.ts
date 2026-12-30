@@ -45,6 +45,7 @@ export const TuitionDailySessions: CollectionConfig = {
     { name: 'teacherRemarks', type: 'textarea', maxLength: 1000 },
     { name: 'homeworkDone', type: 'checkbox', defaultValue: false },
     { name: 'homeworkDoneAt', type: 'date' },
+    { name: 'voiceSummaryUrl', type: 'text', maxLength: 600 },
     { name: 'attachments', type: 'json' },
   ],
   timestamps: true,
