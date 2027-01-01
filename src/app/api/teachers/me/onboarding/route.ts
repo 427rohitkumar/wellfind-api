@@ -1,6 +1,7 @@
 import { getPayload } from 'payload'
 import config from '@/payload.config'
 import { extractRoles } from '@/lib/auth'
+import { normalizeTeachingMode } from '@/lib/onlineClass'
 import { phoneLookupKey } from '@/lib/phoneOtp'
 
 export async function OPTIONS(): Promise<Response> {
@@ -101,6 +102,7 @@ export async function POST(request: Request): Promise<Response> {
     const teachingSchedule = allowedSchedules.has(String(body.teachingSchedule ?? ''))
       ? String(body.teachingSchedule)
       : 'mon_sat'
+    const teachingMode = normalizeTeachingMode(body.teachingMode)
 
     const classFeeMatrix = Array.isArray(body.classFeeMatrix)
       ? body.classFeeMatrix
@@ -132,6 +134,7 @@ export async function POST(request: Request): Promise<Response> {
       availability: String(body.availability ?? 'Flexible').trim(),
       expectedMonthlyFee: String(body.expectedMonthlyFee ?? '').trim() || undefined,
       teachingSchedule,
+      teachingMode,
       ...(classFeeMatrix !== undefined ? { classFeeMatrix } : {}),
       saasOptIn,
       saasAddonFee,

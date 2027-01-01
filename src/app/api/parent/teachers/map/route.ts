@@ -26,6 +26,7 @@ export async function GET(request: Request): Promise<Response> {
     }
 
     const url = new URL(request.url)
+    const mode = url.searchParams.get('mode') === 'online' ? 'online' : 'offline'
     const latRaw = url.searchParams.get('lat')
     const lngRaw = url.searchParams.get('lng')
     const radiusRaw = url.searchParams.get('radiusKm')
@@ -34,7 +35,7 @@ export async function GET(request: Request): Promise<Response> {
     const lng = lngRaw !== null && lngRaw !== '' && Number.isFinite(Number(lngRaw)) ? Number(lngRaw) : null
     const radiusKm = radiusRaw !== null && radiusRaw !== '' && Number.isFinite(Number(radiusRaw)) ? Number(radiusRaw) : 2.5
 
-    const result = await getTeachersForParentMap(payload, user, { lat, lng, radiusKm })
+    const result = await getTeachersForParentMap(payload, user, { mode, lat, lng, radiusKm })
     return Response.json(result)
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Failed to load teacher map.'

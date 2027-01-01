@@ -269,6 +269,18 @@ export const TeacherProfiles: CollectionConfig = {
       defaultValue: 'mon_sat',
     },
     {
+      name: 'teachingMode',
+      label: 'Teaching Mode',
+      type: 'select',
+      options: [
+        { label: 'Offline Only', value: 'offline' },
+        { label: 'Online Only', value: 'online' },
+        { label: 'Both (Online + Offline)', value: 'both' },
+      ],
+      defaultValue: 'offline',
+      index: true,
+    },
+    {
       name: 'classFeeMatrix',
       label: 'Class & Board Monthly Fee Matrix',
       type: 'array',

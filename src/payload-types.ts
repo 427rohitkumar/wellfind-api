@@ -1408,6 +1408,7 @@ export interface TeacherProfile {
   boards?: string | null;
   expectedMonthlyFee?: string | null;
   teachingSchedule?: ('mon_fri' | 'mon_sat' | 'mon_sun' | 'alternate') | null;
+  teachingMode?: ('offline' | 'online' | 'both') | null;
   classFeeMatrix?:
     | {
         studentClass: string;
@@ -2092,6 +2093,8 @@ export interface DemoRequest {
   smartTrackingRequestedBy?: ('none' | 'teacher' | 'parent') | null;
   smartTrackingRequestedAt?: string | null;
   leaderboardOptIn?: boolean | null;
+  classMode?: ('offline' | 'online' | 'both') | null;
+  defaultMeetingLink?: string | null;
   preferredSlot?: string | null;
   parentNote?: string | null;
   teacherNote?: string | null;
@@ -2126,6 +2129,8 @@ export interface TuitionDailySession {
   homeworkDone?: boolean | null;
   homeworkDoneAt?: string | null;
   voiceSummaryUrl?: string | null;
+  sessionMode?: ('offline' | 'online') | null;
+  meetingLink?: string | null;
   attachments?:
     | {
         [k: string]: unknown;
@@ -3956,6 +3961,7 @@ export interface TeacherProfilesSelect<T extends boolean = true> {
   boards?: T;
   expectedMonthlyFee?: T;
   teachingSchedule?: T;
+  teachingMode?: T;
   classFeeMatrix?:
     | T
     | {
@@ -4046,6 +4052,8 @@ export interface DemoRequestsSelect<T extends boolean = true> {
   smartTrackingRequestedBy?: T;
   smartTrackingRequestedAt?: T;
   leaderboardOptIn?: T;
+  classMode?: T;
+  defaultMeetingLink?: T;
   preferredSlot?: T;
   parentNote?: T;
   teacherNote?: T;
@@ -4079,6 +4087,8 @@ export interface TuitionDailySessionsSelect<T extends boolean = true> {
   homeworkDone?: T;
   homeworkDoneAt?: T;
   voiceSummaryUrl?: T;
+  sessionMode?: T;
+  meetingLink?: T;
   attachments?: T;
   updatedAt?: T;
   createdAt?: T;

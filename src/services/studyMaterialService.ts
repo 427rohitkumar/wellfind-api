@@ -333,9 +333,14 @@ export async function studySummary(actor: StudyActor) {
   const school = docs.filter((d) => trackOf(d) === 'school')
   const courses = docs.filter((d) => trackOf(d) === 'course')
   const pending = docs.filter((d) => d.status === 'pending_review')
+  const publicPublished = docs.filter((d) => d.status === 'published' && accessOf(d) !== 'private').length
+  const privatePublished = docs.filter((d) => d.status === 'published' && accessOf(d) === 'private').length
   return {
     total: docs.length,
-    published: docs.filter((d) => d.status === 'published').length,
+    published: publicPublished,
+    publicPublished,
+    privatePublished,
+    allPublished: publicPublished + privatePublished,
     drafts: docs.filter((d) => d.status === 'draft').length,
     pendingCount: pending.length,
     privateCount: docs.filter((d) => accessOf(d) === 'private').length,

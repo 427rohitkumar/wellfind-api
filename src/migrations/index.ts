@@ -49,6 +49,7 @@ import * as migration_20261230_185500_teacher_location_and_reviews from './20261
 import * as migration_20261230_192000_demo_requests_booking_cols from './20261230_192000_demo_requests_booking_cols';
 import * as migration_20261231_021500_smart_tracking_voice_and_mutual_check from './20261231_021500_smart_tracking_voice_and_mutual_check';
 import * as migration_20261231_042500_demo_requests_leaderboard_opt_in from './20261231_042500_demo_requests_leaderboard_opt_in';
+import * as migration_20270101_185000_online_classes_phase1 from './20270101_185000_online_classes_phase1';
 
 export const migrations = [
   {
@@ -305,5 +306,10 @@ export const migrations = [
     up: migration_20261231_042500_demo_requests_leaderboard_opt_in.up,
     down: migration_20261231_042500_demo_requests_leaderboard_opt_in.down,
     name: '20261231_042500_demo_requests_leaderboard_opt_in',
+  },
+  {
+    up: migration_20270101_185000_online_classes_phase1.up,
+    down: migration_20270101_185000_online_classes_phase1.down,
+    name: '20270101_185000_online_classes_phase1',
   },
 ];

@@ -1,4 +1,5 @@
 import type { Payload } from 'payload'
+import { computeOnlineMatchPercent, normalizeTeachingMode } from '@/lib/onlineClass'
 import { phoneLookupKey } from '@/lib/phoneOtp'
 
 export type AvailabilityColor = 'green' | 'yellow' | 'red'
@@ -41,12 +42,17 @@ export interface MapTeacherItem {
   reliabilityLabel: string
   reviews: TeacherReviewItem[]
   locality: string | null
-  latitude: number
-  longitude: number
+  latitude?: number
+  longitude?: number
   distanceKm: number
   isExactMatch: boolean
   activeStudentsCount: number
   availabilityColor: AvailabilityColor
+  teachingMode?: 'offline' | 'online' | 'both'
+  matchPercent?: number
+  subjects?: string | null
+  board?: string | null
+  studentClass?: string | null
 }
 
 function toRad(deg: number): number {
@@ -144,8 +150,9 @@ function availabilityFromCount(count: number): AvailabilityColor {
 export async function getTeachersForParentMap(
   payload: Payload,
   user: any,
-  input: { lat?: number | null; lng?: number | null; radiusKm?: number },
+  input: { mode?: 'offline' | 'online'; lat?: number | null; lng?: number | null; radiusKm?: number },
 ) {
+  const mode: 'offline' | 'online' = input.mode === 'online' ? 'online' : 'offline'
   const byUser = await (payload as any).find({
     collection: 'student-enquiries',
     where: { parentUser: { equals: user.id } },
@@ -173,8 +180,9 @@ export async function getTeachersForParentMap(
   const centerLng = input.lng ?? (typeof reqDoc?.longitude === 'number' ? reqDoc.longitude : null)
   const radiusKm = input.radiusKm && Number.isFinite(input.radiusKm) ? Math.max(0.5, Math.min(25, input.radiusKm)) : 2.5
 
-  if (centerLat == null || centerLng == null) {
+  if (mode === 'offline' && (centerLat == null || centerLng == null)) {
     return {
+      mode,
       center: null,
       radiusKm,
       requirement: reqDoc,
@@ -185,9 +193,16 @@ export async function getTeachersForParentMap(
   const [teachersRes, confirmedDrRes] = await Promise.all([
     (payload as any).find({
       collection: 'teacher-profiles',
-      where: {
-        isLiveOnMap: { equals: true },
-      },
+      where: mode === 'online'
+        ? {
+            and: [
+              { isLiveOnMap: { equals: true } },
+              { teachingMode: { in: ['online', 'both'] } },
+            ],
+          }
+        : {
+            isLiveOnMap: { equals: true },
+          },
       limit: 200,
       depth: 0,
       overrideAccess: true,
@@ -212,10 +227,16 @@ export async function getTeachersForParentMap(
   const ROAD_DETOUR_FACTOR = 1.4
   const teachers: MapTeacherItem[] = []
   for (const t of teachersRes.docs) {
-    if (typeof t.latitude !== 'number' || typeof t.longitude !== 'number') continue
-    const airKm = haversineKm(centerLat, centerLng, t.latitude, t.longitude)
-    const distanceKm = Math.round(airKm * ROAD_DETOUR_FACTOR * 100) / 100
-    if (distanceKm > radiusKm) continue
+    const tTeachingMode = normalizeTeachingMode(t.teachingMode)
+    let distanceKm = 0
+    if (mode === 'offline') {
+      if (typeof t.latitude !== 'number' || typeof t.longitude !== 'number') continue
+      const airKm = haversineKm(centerLat!, centerLng!, t.latitude, t.longitude)
+      distanceKm = Math.round(airKm * ROAD_DETOUR_FACTOR * 100) / 100
+      if (distanceKm > radiusKm) continue
+    } else if (tTeachingMode !== 'online' && tTeachingMode !== 'both') {
+      continue
+    }
 
     const allocCount = Array.isArray(t.studentAllocation)
       ? t.studentAllocation.filter((a: any) => a?.allocationStatus === 'active').length
@@ -291,23 +312,46 @@ export async function getTeachersForParentMap(
       reliabilityLabel,
       reviews,
       locality: t.locality ?? null,
-      latitude: t.latitude,
-      longitude: t.longitude,
+      ...(mode === 'offline' ? { latitude: t.latitude, longitude: t.longitude } : {}),
       distanceKm,
       isExactMatch: checkExactMatch(t, reqDoc, matchedMonthlyFee),
       activeStudentsCount: activeCount,
       availabilityColor: availabilityFromCount(activeCount),
+      teachingMode: tTeachingMode,
+      ...(mode === 'online'
+        ? {
+            matchPercent: computeOnlineMatchPercent({
+              teacherClasses: t.classLevels,
+              teacherSubjects: t.primarySubject,
+              teacherBoards: t.boards,
+              studentClass: reqDoc?.studentClass,
+              studentSubjects: reqDoc?.subjects,
+              studentBoard: reqDoc?.board,
+            }),
+            subjects: t.primarySubject ?? null,
+            board: t.boards ?? null,
+            studentClass: t.classLevels ?? null,
+          }
+        : {}),
     })
   }
 
   teachers.sort((a, b) => {
+    if (mode === 'online') {
+      const mDiff = (b.matchPercent ?? 0) - (a.matchPercent ?? 0)
+      if (mDiff !== 0) return mDiff
+      return (b.ratingAvg ?? 0) - (a.ratingAvg ?? 0)
+    }
     if (a.isExactMatch !== b.isExactMatch) return a.isExactMatch ? -1 : 1
     return a.distanceKm - b.distanceKm
   })
 
   return {
-    center: { latitude: centerLat, longitude: centerLng, locality: reqDoc?.locality ?? null },
-    radiusKm,
+    mode,
+    center: mode === 'offline' && centerLat != null && centerLng != null
+      ? { latitude: centerLat, longitude: centerLng, locality: reqDoc?.locality ?? null }
+      : null,
+    radiusKm: mode === 'online' ? 0 : radiusKm,
     requirement: reqDoc,
     teachers,
   }

@@ -119,6 +119,8 @@ export async function GET(
         preferredSlot,
         agreedMonthlyFee,
         saasOptIn: Boolean(teacherProfile?.saasOptIn),
+        classMode: demoRequest.classMode || 'offline',
+        defaultMeetingLink: demoRequest.defaultMeetingLink || null,
         classStartedAt: demoRequest.classStartedAt || null,
         hasStudentLocation: typeof requirement?.latitude === 'number' && typeof requirement?.longitude === 'number',
         ...(role === 'teacher'

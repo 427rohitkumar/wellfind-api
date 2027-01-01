@@ -1,5 +1,6 @@
 import { getPayload } from 'payload'
 import config from '@/payload.config'
+import { isValidHttpsMeetingUrl, normalizeSessionMode } from '@/lib/onlineClass'
 import { notifyUsers } from '@/services/notificationService'
 import {
   computeLateStatus,
@@ -32,7 +33,21 @@ export async function POST(
       latitude?: number
       longitude?: number
       topicCovered?: string
+      sessionMode?: 'offline' | 'online'
+      meetingLink?: string
     }
+    const sessionMode = normalizeSessionMode(body.sessionMode)
+    const isOnlineSession = sessionMode === 'online'
+    const rawMeetingLink = typeof body.meetingLink === 'string' ? body.meetingLink.trim() : ''
+    if (rawMeetingLink && !isValidHttpsMeetingUrl(rawMeetingLink)) {
+      return Response.json(
+        { error: 'Please provide a valid https:// meeting link.' },
+        { status: 400 },
+      )
+    }
+    const resolvedMeetingLink = isOnlineSession
+      ? (rawMeetingLink || (isValidHttpsMeetingUrl(demoRequest.defaultMeetingLink) ? String(demoRequest.defaultMeetingLink).trim() : ''))
+      : ''
     const now = new Date()
     const todayKey = istDateKey(now)
     const drId = Number(demoRequest.id)
@@ -85,7 +100,7 @@ export async function POST(
     let proximityVerified = false
     const hasTeacherCoords = typeof body.latitude === 'number' && typeof body.longitude === 'number'
     const hasStudentCoords = typeof requirement?.latitude === 'number' && typeof requirement?.longitude === 'number'
-    if (hasTeacherCoords && hasStudentCoords) {
+    if (!isOnlineSession && hasTeacherCoords && hasStudentCoords) {
       distanceMeters = haversineMeters(body.latitude!, body.longitude!, requirement.latitude, requirement.longitude)
       proximityVerified = isWithinProximity(distanceMeters, 300)
     }
@@ -101,10 +116,12 @@ export async function POST(
         parentUser: parentUserId,
         sessionDate: todayKey,
         status: isLate ? 'late' : 'in_progress',
+        sessionMode,
+        ...(resolvedMeetingLink ? { meetingLink: resolvedMeetingLink } : {}),
         checkInAt: now.toISOString(),
-        ...(hasTeacherCoords ? { checkInLat: body.latitude, checkInLng: body.longitude } : {}),
-        ...(distanceMeters !== null ? { distanceMeters } : {}),
-        proximityVerified,
+        ...(!isOnlineSession && hasTeacherCoords ? { checkInLat: body.latitude, checkInLng: body.longitude } : {}),
+        ...(!isOnlineSession && distanceMeters !== null ? { distanceMeters } : {}),
+        proximityVerified: isOnlineSession ? false : proximityVerified,
         isLate,
         lateMinutes,
         ...(body.topicCovered ? { topicCovered: String(body.topicCovered).slice(0, 300) } : {}),
@@ -114,8 +131,12 @@ export async function POST(
 
     const tutorName = teacherProfile?.fullName || teacherProfile?.name || 'Your tutor'
     const timeLabel = now.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' })
-    const proximityTag = distanceMeters !== null ? (proximityVerified ? ' · GPS Verified' : ` · ${distanceMeters}m away`) : ''
-    const title = isLate ? `Late Class Start (+${lateMinutes} min)` : 'Class Started'
+    const proximityTag = isOnlineSession
+      ? ' · Online Class'
+      : distanceMeters !== null ? (proximityVerified ? ' · GPS Verified' : ` · ${distanceMeters}m away`) : ''
+    const title = isLate
+      ? `Late ${isOnlineSession ? 'Online ' : ''}Class Start (+${lateMinutes} min)`
+      : isOnlineSession ? 'Online Class Started' : 'Class Started'
     const msg = isLate
       ? `${tutorName} started class at ${timeLabel} (${lateMinutes} min after slot)${proximityTag}.`
       : `${tutorName} started class at ${timeLabel}${proximityTag}.`

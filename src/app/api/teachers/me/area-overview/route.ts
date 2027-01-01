@@ -1,6 +1,7 @@
 import { getPayload } from 'payload'
 import config from '@/payload.config'
 import { extractRoles } from '@/lib/auth'
+import { computeOnlineMatchPercent, normalizeTeachingMode } from '@/lib/onlineClass'
 import { phoneLookupKey } from '@/lib/phoneOtp'
 import { haversineKm } from '@/services/teacherMapService'
 
@@ -60,6 +61,8 @@ export async function GET(request: Request): Promise<Response> {
       return Response.json({ error: 'Teacher access required.' }, { status: 403 })
     }
 
+    const url = new URL(request.url)
+    const mode: 'offline' | 'online' = url.searchParams.get('mode') === 'online' ? 'online' : 'offline'
     const own = await findOwnTeacherProfile(payload, user)
     const centerLat = typeof own?.latitude === 'number' && Number.isFinite(own.latitude) ? own.latitude : 25.5941
     const centerLng = typeof own?.longitude === 'number' && Number.isFinite(own.longitude) ? own.longitude : 85.1376
@@ -69,25 +72,36 @@ export async function GET(request: Request): Promise<Response> {
     const [enquiriesRes, teachersRes, demoReqsRes] = await Promise.all([
       payload.find({
         collection: 'student-enquiries',
-        where: {
-          and: [
-            { latitude: { exists: true } },
-            { longitude: { exists: true } },
-          ],
-        },
+        ...(mode === 'offline'
+          ? {
+              where: {
+                and: [
+                  { latitude: { exists: true } },
+                  { longitude: { exists: true } },
+                ],
+              },
+            }
+          : {}),
         limit: 200,
         depth: 0,
         overrideAccess: true,
       }),
       payload.find({
         collection: 'teacher-profiles',
-        where: {
-          and: [
-            { isLiveOnMap: { equals: true } },
-            { latitude: { exists: true } },
-            { longitude: { exists: true } },
-          ],
-        },
+        where: mode === 'online'
+          ? {
+              and: [
+                { isLiveOnMap: { equals: true } },
+                { teachingMode: { in: ['online', 'both'] } },
+              ],
+            }
+          : {
+              and: [
+                { isLiveOnMap: { equals: true } },
+                { latitude: { exists: true } },
+                { longitude: { exists: true } },
+              ],
+            },
         limit: 200,
         depth: 0,
         overrideAccess: true,
@@ -127,8 +141,8 @@ export async function GET(request: Request): Promise<Response> {
 
     type ParentPin = {
       id: number
-      latitude: number
-      longitude: number
+      latitude?: number
+      longitude?: number
       dotColor: 'green' | 'orange' | 'red'
       assignedAt: string | null
       requesterType: 'Parent' | 'Student'
@@ -139,49 +153,74 @@ export async function GET(request: Request): Promise<Response> {
       budgetRange: string
       locality: string
       distanceKm: number
+      matchPercent?: number
+      teachingMode?: 'offline' | 'online' | 'both'
       canRequest: boolean
       existingRequest: { id: number; status: string; initiatedBy: 'parent' | 'teacher' } | null
     }
 
     const parentPins: ParentPin[] = []
     for (const doc of enquiriesRes.docs as any[]) {
-      const lat = Number(doc.latitude)
-      const lng = Number(doc.longitude)
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue
       if (doc.enquiryStatus === 'closed' || doc.status === 'closed' || doc.status === 'rejected') continue
-      const dist = haversineKm(centerLat, centerLng, lat, lng)
-      if (dist <= radiusKm) {
-        const isAssigned = confirmedReqMap.has(doc.id) || doc.enquiryStatus === 'allocated'
-        const dotColor: 'green' | 'orange' | 'red' = isAssigned
-          ? 'red'
-          : unmatchedReqIds.has(doc.id)
-            ? 'orange'
-            : 'green'
-        const assignedAt = isAssigned
-          ? (confirmedReqMap.get(doc.id) ?? (doc.updatedAt ? String(doc.updatedAt) : null))
-          : null
-        const subjects = Array.isArray(doc.subjects)
-          ? doc.subjects.map((s: any) => (typeof s === 'string' ? s : s?.subject || '')).filter(Boolean).join(', ')
-          : ''
-        const hasParentAccount = Boolean(typeof doc.parentUser === 'object' ? doc.parentUser?.id : doc.parentUser)
-        parentPins.push({
-          id: doc.id,
-          latitude: roundPrivacyCoord(lat),
-          longitude: roundPrivacyCoord(lng),
-          dotColor,
-          assignedAt,
-          requesterType: doc.lookingFor === 'self' ? 'Student' : 'Parent',
-          studentClass: String(doc.studentClass ?? ''),
-          board: String(doc.board ?? ''),
-          subjects,
-          preferredTiming: String(doc.preferredTiming ?? 'Flexible'),
-          budgetRange: String(doc.budgetRange ?? ''),
-          locality: String(doc.locality ?? ''),
-          distanceKm: dist,
-          canRequest: !isAssigned && hasParentAccount,
-          existingRequest: myReqByEnquiryId.get(Number(doc.id)) ?? null,
-        })
+
+      let dist = 0
+      let lat = 0
+      let lng = 0
+      if (mode === 'offline') {
+        lat = Number(doc.latitude)
+        lng = Number(doc.longitude)
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue
+        dist = haversineKm(centerLat, centerLng, lat, lng)
+        if (dist > radiusKm) continue
       }
+
+      const isAssigned = confirmedReqMap.has(doc.id) || doc.enquiryStatus === 'allocated'
+      const dotColor: 'green' | 'orange' | 'red' = isAssigned
+        ? 'red'
+        : unmatchedReqIds.has(doc.id)
+          ? 'orange'
+          : 'green'
+      const assignedAt = isAssigned
+        ? (confirmedReqMap.get(doc.id) ?? (doc.updatedAt ? String(doc.updatedAt) : null))
+        : null
+      const subjects = Array.isArray(doc.subjects)
+        ? doc.subjects.map((s: any) => (typeof s === 'string' ? s : s?.subject || '')).filter(Boolean).join(', ')
+        : ''
+      const hasParentAccount = Boolean(typeof doc.parentUser === 'object' ? doc.parentUser?.id : doc.parentUser)
+
+      parentPins.push({
+        id: doc.id,
+        ...(mode === 'offline' ? { latitude: roundPrivacyCoord(lat), longitude: roundPrivacyCoord(lng) } : {}),
+        dotColor,
+        assignedAt,
+        requesterType: doc.lookingFor === 'self' ? 'Student' : 'Parent',
+        studentClass: String(doc.studentClass ?? ''),
+        board: String(doc.board ?? ''),
+        subjects,
+        preferredTiming: String(doc.preferredTiming ?? 'Flexible'),
+        budgetRange: String(doc.budgetRange ?? ''),
+        locality: String(doc.locality ?? ''),
+        distanceKm: dist,
+        ...(mode === 'online'
+          ? {
+              matchPercent: computeOnlineMatchPercent({
+                teacherClasses: own?.classLevels,
+                teacherSubjects: own?.primarySubject,
+                teacherBoards: own?.boards,
+                studentClass: doc.studentClass,
+                studentSubjects: subjects,
+                studentBoard: doc.board,
+              }),
+              teachingMode: normalizeTeachingMode(own?.teachingMode),
+            }
+          : {}),
+        canRequest: !isAssigned && hasParentAccount,
+        existingRequest: myReqByEnquiryId.get(Number(doc.id)) ?? null,
+      })
+    }
+
+    if (mode === 'online') {
+      parentPins.sort((a, b) => (b.matchPercent ?? 0) - (a.matchPercent ?? 0))
     }
 
     const nearbyTeachers: Array<{
@@ -190,27 +229,32 @@ export async function GET(request: Request): Promise<Response> {
       primarySubject: string | null
       experienceYears: string | null
       distanceKm: number
-      latitude: number
-      longitude: number
+      latitude?: number
+      longitude?: number
     }> = []
 
     for (const doc of teachersRes.docs as any[]) {
       if (own && doc.id === own.id) continue
-      const lat = Number(doc.latitude)
-      const lng = Number(doc.longitude)
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue
-      const dist = haversineKm(centerLat, centerLng, lat, lng)
-      if (dist <= radiusKm) {
-        nearbyTeachers.push({
-          id: doc.id,
-          name: String(doc.name ?? 'Teacher').split(' ')[0] || 'Teacher',
-          primarySubject: doc.primarySubject ? String(doc.primarySubject) : null,
-          experienceYears: doc.experienceYears ? String(doc.experienceYears) : null,
-          distanceKm: dist,
-          latitude: roundPrivacyCoord(lat),
-          longitude: roundPrivacyCoord(lng),
-        })
+      let dist = 0
+      let lat: number | undefined
+      let lng: number | undefined
+      if (mode === 'offline') {
+        const rawLat = Number(doc.latitude)
+        const rawLng = Number(doc.longitude)
+        if (!Number.isFinite(rawLat) || !Number.isFinite(rawLng)) continue
+        dist = haversineKm(centerLat, centerLng, rawLat, rawLng)
+        if (dist > radiusKm) continue
+        lat = roundPrivacyCoord(rawLat)
+        lng = roundPrivacyCoord(rawLng)
       }
+      nearbyTeachers.push({
+        id: doc.id,
+        name: String(doc.name ?? 'Teacher').split(' ')[0] || 'Teacher',
+        primarySubject: doc.primarySubject ? String(doc.primarySubject) : null,
+        experienceYears: doc.experienceYears ? String(doc.experienceYears) : null,
+        distanceKm: dist,
+        ...(lat !== undefined && lng !== undefined ? { latitude: lat, longitude: lng } : {}),
+      })
     }
 
     nearbyTeachers.sort((a, b) => a.distanceKm - b.distanceKm)
@@ -225,16 +269,21 @@ export async function GET(request: Request): Promise<Response> {
           : 'Low'
 
     return Response.json({
-      center: { latitude: centerLat, longitude: centerLng, locality, radiusKm },
+      mode,
+      center: mode === 'online'
+        ? { locality, radiusKm: 0 }
+        : { latitude: centerLat, longitude: centerLng, locality, radiusKm },
       activeParentsCount,
       nearbyTeachersCount,
       demandLevel,
       parentPins: parentPins.slice(0, 40),
-      teacherPins: nearbyTeachers.slice(0, 25).map(t => ({
-        latitude: t.latitude,
-        longitude: t.longitude,
-        name: t.name,
-      })),
+      teacherPins: mode === 'online'
+        ? []
+        : nearbyTeachers.slice(0, 25).map(t => ({
+            latitude: t.latitude,
+            longitude: t.longitude,
+            name: t.name,
+          })),
       topNearbyTeachers: nearbyTeachers.slice(0, 3).map(({ id, name, primarySubject, experienceYears, distanceKm }) => ({
         id,
         name,

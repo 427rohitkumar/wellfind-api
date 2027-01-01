@@ -83,6 +83,7 @@ export async function GET(request: Request): Promise<Response> {
         locality: p.locality ?? null,
         availability: p.availability ?? null,
         availabilityStatus: p.availabilityStatus ?? 'free',
+        teachingMode: p.teachingMode ?? 'offline',
         approvalStatus: p.approvalStatus ?? null,
         status: p.status ?? null,
         approvedAt: p.approvedAt ?? null,
