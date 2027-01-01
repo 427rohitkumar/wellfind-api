@@ -141,6 +141,7 @@ export async function GET(request: Request): Promise<Response> {
 
     type ParentPin = {
       id: number
+      studentName: string
       latitude?: number
       longitude?: number
       dotColor: 'green' | 'orange' | 'red'
@@ -188,12 +189,15 @@ export async function GET(request: Request): Promise<Response> {
         : ''
       const hasParentAccount = Boolean(typeof doc.parentUser === 'object' ? doc.parentUser?.id : doc.parentUser)
 
+      const requesterType: 'Parent' | 'Student' = doc.lookingFor === 'self' ? 'Student' : 'Parent'
+      const rawName = String(doc.name ?? '').trim()
       parentPins.push({
         id: doc.id,
+        studentName: rawName || requesterType,
         ...(mode === 'offline' ? { latitude: roundPrivacyCoord(lat), longitude: roundPrivacyCoord(lng) } : {}),
         dotColor,
         assignedAt,
-        requesterType: doc.lookingFor === 'self' ? 'Student' : 'Parent',
+        requesterType,
         studentClass: String(doc.studentClass ?? ''),
         board: String(doc.board ?? ''),
         subjects,

@@ -21,6 +21,7 @@ export interface MapTeacherItem {
   id: number
   name: string
   gender: string | null
+  avatar: string | null
   qualification: string | null
   qualificationVerified: boolean
   experienceYears: string | null
@@ -204,7 +205,7 @@ export async function getTeachersForParentMap(
             isLiveOnMap: { equals: true },
           },
       limit: 200,
-      depth: 0,
+      depth: 1,
       overrideAccess: true,
     }),
     (payload as any).find({
@@ -276,10 +277,15 @@ export async function getTeachersForParentMap(
         }))
       : []
 
+    const tUser = typeof t.user === 'object' && t.user ? t.user : null
+    const rawAvatar = t.profilePhotoUrl || t.avatarUrl || tUser?.avatar || null
+    const avatar = typeof rawAvatar === 'string' && rawAvatar.trim() ? rawAvatar.trim() : null
+
     teachers.push({
       id: t.id,
       name: t.name,
       gender: t.gender ?? null,
+      avatar,
       qualification: t.qualification ?? null,
       qualificationVerified: Boolean(
         t.kyc?.status === 'verified' &&

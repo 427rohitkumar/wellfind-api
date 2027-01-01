@@ -49,12 +49,16 @@ export async function POST(request: Request): Promise<Response> {
     const buffer = Buffer.from(arrayBuffer)
     const docType = field === 'aadhaarDocument' ? 'aadhaar' : 'qualification'
 
+    const docLabel = docType === 'aadhaar' ? 'Aadhaar Card' : 'Qualification Certificate'
+    const safeOwnerName = String(profile.name ?? user.email ?? `teacher-${profile.id}`).trim().slice(0, 120)
+    const altText = `${docLabel} - ${safeOwnerName}`.slice(0, 200)
+
     const uploaded = await (payload as any).create({
       collection: 'teacher-documents',
       data: {
-        documentType: docType,
-        teacherProfile: profile.id,
-        uploadedBy: user.id,
+        owner: user.id,
+        alt: altText,
+        verificationStatus: 'pending',
       },
       file: {
         data: buffer,

@@ -205,7 +205,7 @@ export async function POST(request: Request): Promise<Response> {
         body: `${requesterName}${classLabel} requested a free demo in ${reqDoc?.locality || 'your area'}.`,
         entityType: 'demo-requests',
         entityId: created.id,
-        screen: `/teacher-request/${created.id}`,
+        screen: `/request/${created.id}`,
         dedupeKey: `demo-req-${created.id}`,
       })
     }

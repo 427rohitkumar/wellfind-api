@@ -66,7 +66,10 @@ export async function POST(
     const feeBreakdown = computeTeacherFeeBreakdown(profile, reqObj)
     const addonFee = Number(profile?.saasAddonFee) > 0 ? Math.round(Number(profile.saasAddonFee)) : 200
     const offersSmart = body.teacherOffersSmartTracking !== false
-    const requestedMode: 'basic' | 'smart' = body.trackingMode === 'smart' && offersSmart ? 'smart' : 'basic'
+    const existingMode: 'basic' | 'smart' = existing.trackingMode === 'smart' ? 'smart' : 'basic'
+    const explicitMode: 'basic' | 'smart' | null =
+      body.trackingMode === 'smart' ? 'smart' : body.trackingMode === 'basic' ? 'basic' : null
+    const requestedMode: 'basic' | 'smart' = (explicitMode ?? existingMode) === 'smart' && offersSmart ? 'smart' : 'basic'
     const rawFee = Number(body.agreedMonthlyFee)
     const enteredBaseFee = Number.isFinite(rawFee) && rawFee > 0
       ? Math.round(rawFee)
@@ -76,7 +79,9 @@ export async function POST(
               ? Math.round(existing.baseMonthlyFee)
               : feeBreakdown.baseMonthlyFee))
     const finalFee = nextBooking === 'confirmed' && enteredBaseFee !== null
-      ? (requestedMode === 'smart' ? enteredBaseFee + addonFee : enteredBaseFee)
+      ? (explicitMode === null && existingMode === 'smart' && Number.isFinite(rawFee) && rawFee > 0
+          ? enteredBaseFee
+          : (requestedMode === 'smart' ? enteredBaseFee + addonFee : enteredBaseFee))
       : null
 
     const updated = await (payload as any).update({

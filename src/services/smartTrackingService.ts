@@ -807,7 +807,9 @@ export function computeSmartTrackingEntitlement(
       }
     }
 
-    if (demoTrial.isInDemo) {
+    // Mid-cycle switches (smartTrackingSwitchedAt set) always require online advance payment — no free demo unlock.
+    const isMidCycleSwitch = Boolean(demoRequest?.smartTrackingSwitchedAt)
+    if (demoTrial.isInDemo && !isMidCycleSwitch) {
       return {
         ...baseFields,
         enabled: true,
